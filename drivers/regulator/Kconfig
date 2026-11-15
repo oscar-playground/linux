@@ -1626,6 +1626,14 @@ config REGULATOR_SY7636A
 	help
 	  This driver supports Silergy SY3686A voltage regulator.
 
+config REGULATOR_SY6974B_VBUS
+	tristate "Silergy SY6974B OTG boost supply"
+	depends on I2C && OF
+	help
+	  Say Y here to control the OTG boost of the Silergy SY6974B charger,
+	  which is what puts 5 V on the USB Type-C port when the phone acts as
+	  a USB host.
+
 config REGULATOR_SY8106A
 	tristate "Silergy SY8106A regulator"
 	depends on I2C && OF
