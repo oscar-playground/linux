@@ -449,6 +449,10 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
 
 	if (xfer->tx_buf && xfer->rx_buf) {
 		peripheral.cmd = SPI_DUPLEX;
+		if (!(mas->cur_bits_per_word % MIN_WORD_LEN))
+			peripheral.rx_len = ((xfer->len << 3) / mas->cur_bits_per_word);
+		else
+			peripheral.rx_len = (xfer->len / (mas->cur_bits_per_word / BITS_PER_BYTE + 1));
 	} else if (xfer->tx_buf) {
 		peripheral.cmd = SPI_TX;
 		peripheral.rx_len = 0;
@@ -543,6 +547,27 @@ static bool geni_can_dma(struct spi_controller *ctlr,
 		return true;
 	else
 		return false;
+}
+
+static void spi_geni_set_cs(struct spi_device *slv, bool set_flag)
+{
+	struct spi_geni_master *mas = spi_controller_get_devdata(slv->controller);
+	struct geni_se *se = &mas->se;
+	unsigned long time_left;
+
+	if (!(slv->mode & SPI_CS_HIGH))
+		set_flag = !set_flag;
+
+	reinit_completion(&mas->cs_done);
+	pm_runtime_get_sync(mas->dev);
+	if (set_flag)
+		geni_se_setup_m_cmd(se, SPI_CS_ASSERT, 0);
+	else
+		geni_se_setup_m_cmd(se, SPI_CS_DEASSERT, 0);
+	time_left = wait_for_completion_timeout(&mas->cs_done, HZ);
+	if (!time_left)
+		dev_err(mas->dev, "CS command timeout\n");
+	pm_runtime_put(mas->dev);
 }
 
 static int spi_geni_prepare_message(struct spi_controller *spi,
@@ -1026,6 +1051,9 @@ static irqreturn_t geni_spi_isr(int irq, void *data)
 		}
 	}
 
+	if (mas->cur_xfer_mode == GENI_GPI_DMA && (m_irq & M_CMD_DONE_EN))
+		complete(&mas->cs_done);
+
 	if (m_irq & M_CMD_CANCEL_EN)
 		complete(&mas->cancel_done);
 	if (m_irq & M_CMD_ABORT_EN)
@@ -1175,6 +1203,7 @@ static int spi_geni_probe(struct platform_device *pdev)
 	spi->num_chipselect = 4;
 	spi->max_speed_hz = 50000000;
 	spi->max_dma_len = 0xffff0; /* 24 bits for tx/rx dma length */
+	spi->set_cs = spi_geni_set_cs;
 	spi->prepare_message = spi_geni_prepare_message;
 	spi->transfer_one = spi_geni_transfer_one;
 	spi->can_dma = geni_can_dma;
