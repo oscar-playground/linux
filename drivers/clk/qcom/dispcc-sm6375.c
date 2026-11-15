@@ -477,6 +477,7 @@ static struct clk_branch disp_cc_mdss_vsync_clk = {
 };
 
 static struct clk_branch disp_cc_sleep_clk = {
+	.halt_reg = 0x5004,
 	.halt_check = BRANCH_HALT,
 	.clkr = {
 		.enable_reg = 0x5004,
@@ -490,6 +491,7 @@ static struct clk_branch disp_cc_sleep_clk = {
 };
 
 static struct clk_branch disp_cc_xo_clk = {
+	.halt_reg = 0x5008,
 	.halt_check = BRANCH_HALT,
 	.clkr = {
 		.enable_reg = 0x5008,
