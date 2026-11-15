@@ -18,6 +18,7 @@
 #include <linux/usb/typec_altmode.h>
 #include <linux/usb/role.h>
 #include <linux/irq.h>
+#include <linux/regulator/consumer.h>
 
 #define TUSB320_REG8				0x8
 #define TUSB320_REG8_CURRENT_MODE_ADVERTISE	GENMASK(7, 6)
@@ -83,6 +84,8 @@ struct tusb320_priv {
 	enum typec_pwr_opmode pwr_opmode;
 	struct fwnode_handle *connector_fwnode;
 	struct usb_role_switch *role_sw;
+	struct regulator *vbus;
+	bool vbus_on;
 };
 
 static const char * const tusb_attached_states[] = {
@@ -257,8 +260,28 @@ static void tusb320_extcon_irq_handler(struct tusb320_priv *priv, u8 reg)
 	state = FIELD_GET(TUSB320_REG9_ATTACHED_STATE, reg);
 	polarity = !!(reg & TUSB320_REG9_CABLE_DIRECTION);
 
-	dev_dbg(priv->dev, "attached state: %s, polarity: %d\n",
-		tusb_attached_states[state], polarity);
+	dev_info(priv->dev, "attached state: %s, polarity: %d\n",
+		 tusb_attached_states[state], polarity);
+
+	/* We are the host when the port reports a downstream facing port, and
+	 * then the charger has to put 5 V on the cable.
+	 */
+	if (!IS_ERR_OR_NULL(priv->vbus)) {
+		bool on = state == TUSB320_ATTACHED_STATE_DFP;
+
+		if (on != priv->vbus_on) {
+			int err;
+
+			if (on)
+				err = regulator_enable(priv->vbus);
+			else
+				err = regulator_disable(priv->vbus);
+			dev_info(priv->dev, "vbus %s: %d\n",
+				 on ? "on" : "off", err);
+			if (!err)
+				priv->vbus_on = on;
+		}
+	}
 
 	extcon_set_state(priv->edev, EXTCON_USB,
 			 state == TUSB320_ATTACHED_STATE_UFP);
@@ -274,6 +297,18 @@ static void tusb320_extcon_irq_handler(struct tusb320_priv *priv, u8 reg)
 	extcon_sync(priv->edev, EXTCON_USB_HOST);
 
 	priv->state = state;
+
+	/* The chip leaves reset as a sink, and the mode cannot be changed while
+	 * something is attached.  Arm dual-role operation as soon as the cable
+	 * is gone, so that a device plugged in next is noticed.
+	 */
+	if (state == TUSB320_ATTACHED_STATE_NONE &&
+	    of_device_is_compatible(priv->dev->of_node, "oplus,sgm7220")) {
+		if (priv->ops->set_mode(priv, TUSB320_MODE_DRP))
+			dev_warn(priv->dev, "cannot arm DRP mode\n");
+		else
+			dev_info(priv->dev, "dual-role mode armed\n");
+	}
 }
 
 static void tusb320_typec_irq_handler(struct tusb320_priv *priv, u8 reg9)
@@ -528,9 +563,17 @@ static int tusb320_probe(struct i2c_client *client)
 	if (IS_ERR(priv->regmap))
 		return PTR_ERR(priv->regmap);
 
-	ret = tusb320_check_signature(priv);
-	if (ret)
-		return ret;
+	/* The SGM7220 shares this register layout but has no TUSB320 signature. */
+	if (!of_device_is_compatible(client->dev.of_node, "oplus,sgm7220")) {
+		ret = tusb320_check_signature(priv);
+		if (ret)
+			return ret;
+	}
+
+	priv->vbus = devm_regulator_get_optional(&client->dev, "vbus");
+	if (IS_ERR(priv->vbus))
+		return dev_err_probe(&client->dev, PTR_ERR(priv->vbus),
+				     "vbus supply\n");
 
 	match_data = device_get_match_data(&client->dev);
 	if (!match_data)
@@ -569,6 +612,16 @@ static int tusb320_probe(struct i2c_client *client)
 		 */
 		tusb320_state_update_handler(priv, true);
 
+	/* On this board the port pin leaves the chip a sink, which would never
+	 * notice a device being plugged in: it has to listen for both roles.
+	 */
+	if (of_device_is_compatible(client->dev.of_node, "oplus,sgm7220")) {
+		ret = priv->ops->set_mode(priv, TUSB320_MODE_DRP);
+		if (ret && ret != -EBUSY)
+			dev_warn(priv->dev, "cannot set DRP mode: %d\n", ret);
+		tusb320_state_update_handler(priv, true);
+	}
+
 	irq_d = irq_get_irq_data(client->irq);
 	if (irq_d)
 		irq_trigger_type = irqd_get_trigger_type(irq_d);
@@ -593,6 +646,7 @@ static void tusb320_remove(struct i2c_client *client)
 static const struct of_device_id tusb320_extcon_dt_match[] = {
 	{ .compatible = "ti,tusb320", .data = &tusb320_ops, },
 	{ .compatible = "ti,tusb320l", .data = &tusb320l_ops, },
+	{ .compatible = "oplus,sgm7220", .data = &tusb320_ops, },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, tusb320_extcon_dt_match);
