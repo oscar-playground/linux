@@ -135,6 +135,14 @@
 
 
 
+/* ---- microSD card reader: rootfs lives here for milestone-1 ---- */
+&sdhc_2 {
+	status = "okay";
+	vmmc-supply = <&pm6125_l22>;
+	vqmmc-supply = <&pm6125_l5>;
+	/* omit cd-gpios -> treat card as present-at-boot */
+};
+
 /* ---- QUP (i2c/spi) so the touch/panel/sensor bus enumerates later ---- */
 &qupv3_id_0 {
 	status = "okay";
