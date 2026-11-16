@@ -1820,8 +1820,15 @@ static int __alpha_pll_trion_set_rate(struct clk_hw *hw, unsigned long rate,
 	udelay(1);
 	regmap_read(pll->clkr.regmap, PLL_MODE(pll), &val);
 	if (!(val & latch_ack)) {
-		pr_err("Lucid PLL latch failed. Output may be unstable!\n");
-		return -EINVAL;
+		/*
+		 * The GPU PLL runs with UPDATE_LOGIC_BYPASS set, so hardware
+		 * clears PLL_UPDATE without asserting the latch ACK.  Only treat
+		 * a missing ACK as fatal for the non-bypass case.
+		 */
+		if (!(val & PLL_UPDATE_BYPASS)) {
+			pr_err("Lucid PLL latch failed. Output may be unstable!\n");
+			return -EINVAL;
+		}
 	}
 
 	/* Return the latch input to 0 */
