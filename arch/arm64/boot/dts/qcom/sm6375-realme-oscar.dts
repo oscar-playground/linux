@@ -148,6 +148,15 @@
 	status = "okay";
 };
 
+/* OPPO/TI fuel gauge on QUP0 SE0 */
+&i2c0 {
+	status = "okay";
+
+	battery@55 {
+		compatible = "ti,bq27541";
+		reg = <0x55>;
+	};
+};
 
 &qupv3_id_1 {
 	status = "okay";
