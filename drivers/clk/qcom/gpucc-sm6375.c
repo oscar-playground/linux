@@ -157,13 +157,10 @@ static struct clk_rcg2 gpucc_gmu_clk_src = {
 };
 
 static const struct freq_tbl ftbl_gpucc_gx_gfx3d_clk_src[] = {
-	F(266000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
-	F(390000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
-	F(490000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
-	F(650000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
-	F(770000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
-	F(840000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
-	F(900000000, P_GPU_CC_PLL0_OUT_EVEN, 2, 0, 0),
+	/* The GPU PLL is not reliable on this unit; use the stable GPLL0. */
+	F(300000000, P_GCC_GPU_GPLL0_CLK_SRC, 2, 0, 0),
+	F(400000000, P_GCC_GPU_GPLL0_CLK_SRC, 1.5, 0, 0),
+	F(600000000, P_GCC_GPU_GPLL0_CLK_SRC, 1, 0, 0),
 	{ }
 };
 
