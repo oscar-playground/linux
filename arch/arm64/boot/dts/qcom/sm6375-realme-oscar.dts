@@ -166,6 +166,16 @@
 	status = "okay";
 };
 
+/* Sensor bus: the vendor aliases i2c2 to i2c@4c90000 (QUP1 SE10, gpio4/5).
+ * The ambient light / proximity part (STK3A5X) is instantiated there by the
+ * vendor's sensor framework.  Enable the bus so it can be probed.
+ */
+&i2c10 {
+	pinctrl-0 = <&qup_i2c10_oscar>;
+	pinctrl-names = "default";
+	clock-frequency = <400000>;
+	status = "okay";
+};
 
 
 /* PMIC rail map.  The voltages are the pdx225 reference values; the
