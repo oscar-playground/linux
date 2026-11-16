@@ -511,6 +511,21 @@ int a6xx_sptprac_enable(struct a6xx_gmu *gmu)
 
 	gmu_write(gmu, REG_A6XX_GMU_GX_SPTPRAC_POWER_CONTROL, 0x778000);
 
+	/* oscar: on the holi wrapper the GMU takes up to ~10ms to bring the
+	 * SPTPRAC power domain up and only reports the GDSC power-on bit, so
+	 * the generic 100us/0x38 check times out spuriously.
+	 */
+	if (adreno_is_a619_holi(&container_of(gmu, struct a6xx_gpu, gmu)->base)) {
+		ret = gmu_poll_timeout(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS,
+			val, val & BIT(3), 100, 20000);
+		if (ret) {
+			DRM_DEV_ERROR(gmu->dev,
+				"Unable to power on SPTPRAC: 0x%x\n", val);
+			return ret;
+		}
+		return 0;
+	}
+
 	ret = gmu_poll_timeout(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS, val,
 		(val & 0x38) == 0x28, 1, 100);
 
@@ -2285,6 +2300,14 @@ int a6xx_gmu_wrapper_init(struct a6xx_gpu *a6xx_gpu, struct device_node *node)
 		goto err_clk;
 
 	gmu->nr_clocks = ret;
+
+	/* oscar: the holi wrapper GMU needs its CX clock (200 MHz) running
+	 * for the CM3/SPTPRAC registers to respond.
+	 */
+	gmu->core_clk = msm_clk_bulk_get_clock(gmu->clocks,
+		gmu->nr_clocks, "gmu");
+	gmu->hub_clk = msm_clk_bulk_get_clock(gmu->clocks,
+		gmu->nr_clocks, "hub");
 
 	/* Map the GMU registers */
 	gmu->mmio = a6xx_gmu_get_mmio(pdev, &start);
