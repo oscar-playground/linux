@@ -177,6 +177,29 @@
 	status = "okay";
 };
 
+/* Charger (SY6974B) and Type-C controller (SGM7220) sit on QUP1 SE8. */
+&i2c8 {
+	pinctrl-0 = <&qup_i2c8_default>;
+	pinctrl-names = "default";
+	clock-frequency = <400000>;
+	status = "okay";
+
+	sy6974b: charger@6b {
+		compatible = "oplus,sy6974b-vbus";
+		reg = <0x6b>;
+		regulator-name = "usb_otg_vbus";
+	};
+
+	sgm7220: typec@47 {
+		compatible = "oplus,sgm7220";
+		reg = <0x47>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <124 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&typec_int_default>;
+		vbus-supply = <&sy6974b>;
+	};
+};
 
 /* PMIC rail map.  The voltages are the pdx225 reference values; the
  * consumer assignment is still being checked against
