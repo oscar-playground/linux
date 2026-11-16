@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * UFS for realme oscar (SM6375 / blair), taken from the live downstream DT:
+ *   ufshc@4804000, ICE@4808000, PHY@4807000, IRQ GIC_SPI 356, SMMU sid 0x60.
+ * The rails are left as always-on fixed regulators: the bootloader has already
+ * powered UFS and mainline cannot vote the PMIC rails yet.
+ */
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/ {
+	ufs_vcc: ufs-vcc-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs_vcc";
+		regulator-min-microvolt = <2950000>;
+		regulator-max-microvolt = <2950000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	ufs_vccq: ufs-vccq-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs_vccq";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	ufs_vccq2: ufs-vccq2-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs_vccq2";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	ufs_phy_1p2: ufs-phy-1p2-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs_phy_1p2";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	ufs_pll_1p2: ufs-pll-1p2-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs_pll_1p2";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&soc {
+	ufs_mem_phy: phy@4807000 {
+		compatible = "qcom,sm6375-qmp-ufs-phy";
+		reg = <0 0x04807000 0 0x1000>;
+
+		clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>,
+			 <&gcc GCC_UFS_PHY_PHY_AUX_CLK>,
+			 <&gcc GCC_UFS_MEM_CLKREF_CLK>;
+		clock-names = "ref", "ref_aux", "qref";
+
+		power-domains = <&gcc UFS_PHY_GDSC>;
+		resets = <&ufs_mem_hc 0>;
+		reset-names = "ufsphy";
+
+		vdda-phy-supply = <&ufs_phy_1p2>;
+		vdda-pll-supply = <&ufs_pll_1p2>;
+
+		#phy-cells = <0>;
+		status = "okay";
+	};
+
+	ufs_mem_hc: ufshc@4804000 {
+		compatible = "qcom,sm6375-ufshc", "qcom,ufshc", "jedec,ufs-2.0";
+		reg = <0 0x04804000 0 0x3000>,
+		      <0 0x04808000 0 0x8000>;
+		reg-names = "std", "ice";
+		interrupts = <GIC_SPI 356 IRQ_TYPE_LEVEL_HIGH>;
+		phys = <&ufs_mem_phy>;
+		phy-names = "ufsphy";
+		lanes-per-direction = <1>;
+		#reset-cells = <1>;
+		resets = <&gcc GCC_UFS_PHY_BCR>;
+		reset-names = "rst";
+		power-domains = <&gcc UFS_PHY_GDSC>;
+		iommus = <&apps_smmu 0x60 0x0>;
+
+		clock-names = "core_clk", "bus_aggr_clk", "iface_clk",
+			      "core_clk_unipro", "ref_clk",
+			      "tx_lane0_sync_clk", "rx_lane0_sync_clk",
+			      "ice_core_clk";
+		/* vendor values: core 50-200 MHz, unipro 37.5-150 MHz, ice 75-300 MHz */
+		freq-table-hz = <0x2faf080 0xbebc200>,
+				<0 0>,
+				<0 0>,
+				<0x23c3460 0x8f0d180>,
+				<0 0>,
+				<0 0>,
+				<0 0>,
+				<0x47868c0 0x11e1a300>;
+		clocks = <&gcc GCC_UFS_PHY_AXI_CLK>,
+			 <&gcc GCC_SYS_NOC_UFS_PHY_AXI_CLK>,
+			 <&gcc GCC_UFS_PHY_AHB_CLK>,
+			 <&gcc GCC_UFS_PHY_UNIPRO_CORE_CLK>,
+			 <&rpmcc RPM_SMD_XO_CLK_SRC>,
+			 <&gcc GCC_UFS_PHY_TX_SYMBOL_0_CLK>,
+			 <&gcc GCC_UFS_PHY_RX_SYMBOL_0_CLK>,
+			 <&gcc GCC_UFS_PHY_ICE_CORE_CLK>;
+
+		vcc-supply = <&ufs_vcc>;
+		vccq-supply = <&ufs_vccq>;
+		vccq2-supply = <&ufs_vccq2>;
+
+		status = "okay";
+	};
+};
