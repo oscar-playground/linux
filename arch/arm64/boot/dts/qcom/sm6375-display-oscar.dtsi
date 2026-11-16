@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Display for realme oscar (SM6375 / holi).
+ * MDSS/DPU/DSI addresses and IRQs from the vendor live DT; bindings follow
+ * the mainline msm driver (sm6375 DPU catalog + sm6375 DSI 7nm PHY).
+ */
+
+#include <dt-bindings/clock/qcom,sm6375-dispcc.h>
+#include <dt-bindings/clock/qcom,sm6375-gcc.h>
+#include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/power/qcom-rpmpd.h>
+
+/ {
+	panel_vddi: panel-vddi-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_vddi";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	/* Vendor: display_gpio_regulator@1, tlmm gpio 6, 3.0 V, boot-on. */
+	panel_avdd: panel-avdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_avdd";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		gpio = <&tlmm 6 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <233>;
+		regulator-boot-on;
+	};
+
+	panel_avee: panel-avee-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_avee";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&soc {
+	dispcc: clock-controller@5f00000 {
+		compatible = "qcom,sm6375-dispcc";
+		reg = <0 0x05f00000 0 0x20000>;
+		/* Order must match the driver's DT_* index enum:
+		 * 0 bi_tcxo, 1 gcc_disp_gpll0_clk, 2 dsi0 byteclk, 3 dsi0 dsiclk.
+		 */
+		clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>,
+			 <&gcc GCC_DISP_GPLL0_CLK_SRC>,
+			 <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
+			 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+		clock-names = "bi_tcxo", "gcc_disp_gpll0_clk",
+			      "dsi0_phy_pll_out_byteclk",
+			      "dsi0_phy_pll_out_dsiclk";
+
+		/* The vendor dispcc sits on VDDCX (S1E); without the vote the
+		 * MDSS GDSC "powers up" with the rail at retention and the
+		 * first DPU/DSI register access hangs the interconnect.
+		 */
+		power-domains = <&rpmpd SM6375_VDDCX>;
+		required-opps = <&rpmpd_opp_low_svs>;
+
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+		#power-domain-cells = <1>;
+	};
+
+	mdss: display-subsystem@5e00000 {
+		compatible = "qcom,sm6375-mdss";
+		reg = <0 0x05e00000 0 0x1000>;
+		reg-names = "mdss";
+
+		interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+
+		clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+			 <&gcc GCC_DISP_HF_AXI_CLK>,
+			 <&gcc GCC_DISP_HF_AXI_CLK>,
+			 <&dispcc DISP_CC_MDSS_MDP_CLK>;
+		clock-names = "iface", "bus", "nrt_bus", "core";
+
+		power-domains = <&dispcc MDSS_GDSC>;
+		iommus = <&apps_smmu 0x820 0x02>;
+		resets = <&dispcc DISP_CC_MDSS_CORE_BCR>;
+		status = "okay";
+
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		mdss_mdp: display-controller@5e01000 {
+			compatible = "qcom,sm6375-dpu";
+			reg = <0 0x05e01000 0 0x8f000>,
+			      <0 0x05eb0000 0 0x3000>;
+			reg-names = "mdp", "vbif";
+
+			clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+				 <&gcc GCC_DISP_HF_AXI_CLK>,
+				 <&gcc GCC_DISP_THROTTLE_CORE_CLK>,
+				 <&dispcc DISP_CC_MDSS_MDP_CLK>,
+				 <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+			clock-names = "iface", "bus", "throttle", "core", "vsync";
+
+			assigned-clocks = <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+			assigned-clock-rates = <19200000>;
+
+			operating-points-v2 = <&mdp_opp_table>;
+			power-domains = <&rpmpd SM6375_VDDCX>;
+
+			interrupt-parent = <&mdss>;
+			interrupts = <0>;
+			status = "okay";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					dpu_intf1_out: endpoint {
+						remote-endpoint = <&dsi0_in>;
+					};
+				};
+			};
+
+			mdp_opp_table: opp-table {
+				compatible = "operating-points-v2";
+
+				opp-200000000 {
+					opp-hz = /bits/ 64 <200000000>;
+					required-opps = <&rpmpd_opp_low_svs>;
+				};
+				opp-300000000 {
+					opp-hz = /bits/ 64 <300000000>;
+					required-opps = <&rpmpd_opp_svs>;
+				};
+				opp-345000000 {
+					opp-hz = /bits/ 64 <345000000>;
+					required-opps = <&rpmpd_opp_svs_plus>;
+				};
+				opp-460000000 {
+					opp-hz = /bits/ 64 <460000000>;
+					required-opps = <&rpmpd_opp_nom>;
+				};
+			};
+		};
+
+		mdss_dsi0: dsi@5e94000 {
+			compatible = "qcom,sm8250-dsi-ctrl", "qcom,mdss-dsi-ctrl";
+			reg = <0 0x05e94000 0 0x400>;
+			reg-names = "dsi_ctrl";
+
+			/* sdm845_dsi_cfg supplies: PM6125 L4 (1.2 V) and the
+			 * on-SoC refgen, as in the vendor DSI node. */
+			vdda-supply = <&pm6125_l4>;
+			refgen-supply = <&refgen>;
+
+			interrupt-parent = <&mdss>;
+			interrupts = <4>;
+
+			clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
+				 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
+				 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
+				 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
+				 <&dispcc DISP_CC_MDSS_AHB_CLK>,
+				 <&gcc GCC_DISP_HF_AXI_CLK>;
+			clock-names = "byte", "byte_intf", "pixel",
+				      "core", "iface", "bus";
+
+			assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
+					  <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
+			assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
+						 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+
+			phys = <&mdss_dsi0_phy>;
+			phy-names = "dsi-phy";
+			status = "okay";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+					dsi0_in: endpoint {
+						remote-endpoint = <&dpu_intf1_out>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+					dsi0_out: endpoint {
+						remote-endpoint = <&panel_in>;
+					};
+				};
+			};
+
+			panel@0 {
+				compatible = "oplus,ili7807s-oscar";
+				reg = <0>;
+
+				reset-gpios = <&tlmm 100 GPIO_ACTIVE_LOW>;
+				vddi-supply = <&panel_vddi>;
+				avdd-supply = <&panel_avdd>;
+				avee-supply = <&panel_avee>;
+
+				port {
+					panel_in: endpoint {
+						remote-endpoint = <&dsi0_out>;
+					};
+				};
+			};
+		};
+
+		mdss_dsi0_phy: phy@5e94400 {
+			compatible = "qcom,sm6375-dsi-phy-7nm";
+			reg = <0 0x05e94400 0 0x200>,
+			      <0 0x05e94600 0 0x280>,
+			      <0 0x05e94900 0 0x260>;
+			reg-names = "dsi_phy", "dsi_phy_lane", "dsi_pll";
+
+			#clock-cells = <1>;
+			#phy-cells = <0>;
+
+			clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+				 <&rpmcc RPM_SMD_XO_CLK_SRC>;
+			clock-names = "iface", "ref";
+			status = "okay";
+		};
+	};
+};
