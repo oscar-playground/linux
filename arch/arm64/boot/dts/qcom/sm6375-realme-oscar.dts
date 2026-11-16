@@ -134,6 +134,25 @@
 };
 
 
+/* ---- USB peripheral for adb / usb-net during bring-up ---- */
+&usb_1 {
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "otg";
+	/* The Type-C controller decides the role; with nothing attached the
+	 * port stays a device, which keeps the usb gadget (and ssh) alive.
+	 */
+	extcon = <&sgm7220>;
+};
+
+&usb_1_hsphy {
+	vdda-pll-supply = <&pm6125_l7>;
+	vdda18-supply = <&pm6125_l10>;
+	vdda33-supply = <&pmr735a_l7>;
+	status = "okay";
+};
 
 /* ---- microSD card reader: rootfs lives here for milestone-1 ---- */
 &sdhc_2 {
