@@ -292,7 +292,11 @@ static int gdsc_enable(struct generic_pm_domain *domain)
 
 	if (sc->flags & SW_RESET) {
 		gdsc_assert_reset(sc);
-		udelay(1);
+		/* oscar: vendor requires BLK_ARES to be held for >= 100us
+		 * (3 demet cells on the sleep clock), otherwise the domain
+		 * can come out of reset with dead logic.
+		 */
+		udelay(100);
 		gdsc_deassert_reset(sc);
 	}
 
