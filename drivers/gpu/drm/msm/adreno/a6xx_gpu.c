@@ -2183,10 +2183,15 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
 		ret = PTR_ERR(opp);
 		goto err_unlock;
 	}
-
-	/* Set the core clock and bus bw, having VDD scaling in mind */
-	dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
-	dev_pm_opp_put(opp);
+	/*
+	 * oscar: on holi the GX_GFX3D RCG lives in the GX power domain and
+	 * reprogramming it while GX is off leaves its root turned off, so
+	 * defer the OPP (clock rate and VDDCX/VDDGX votes) until GX is up.
+	 */
+	if (!adreno_is_a619_holi(adreno_gpu)) {
+		dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
+		dev_pm_opp_put(opp);
+	}
 
 	ret = pm_runtime_resume_and_get(gmu->dev);
 	if (ret < 0)
@@ -2205,8 +2210,22 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
 		goto err_put_gxpd;
 	}
 
-	if (adreno_is_a619_holi(adreno_gpu))
-		a6xx_sptprac_enable(gmu);
+	if (adreno_is_a619_holi(adreno_gpu)) {
+		/* Set the core clock and rail votes now that GX is powered. */
+		dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
+		dev_pm_opp_put(opp);
+
+		/* The wrapper GMU is not firmware driven, but its CX clock
+		 * has to run for the SPTPRAC power-on to be serviced.
+		 */
+		clk_set_rate(gmu->core_clk, 200000000);
+		ret = a6xx_sptprac_enable(gmu);
+		if (ret) {
+			clk_bulk_disable_unprepare(gmu->nr_clocks, gmu->clocks);
+			clk_bulk_disable_unprepare(gpu->nr_clocks, gpu->grp_clks);
+			goto err_put_gxpd;
+		}
+	}
 
 	mutex_unlock(&a6xx_gpu->gmu.lock);
 	msm_devfreq_resume(gpu);
