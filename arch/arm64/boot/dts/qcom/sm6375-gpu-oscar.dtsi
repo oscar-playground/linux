@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Adreno 619 (SM6375 "holi") for realme oscar.
+ * holi ships a GMU wrapper (single GPU IRQ, gmu_wrapper register block), so
+ * follow the sm6115 a610 wrapper pattern: GPU carries the clocks, the wrapper
+ * node only provides the cx/gx power domains.
+ */
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/power/qcom-rpmpd.h>
+
+&soc {
+	gpu: gpu@5900000 {
+		compatible = "qcom,adreno-619.1", "qcom,adreno";
+		reg = <0 0x05900000 0 0x40000>,
+		      <0 0x0599e000 0 0x1000>,
+		      <0 0x05961000 0 0x800>;
+		reg-names = "kgsl_3d0_reg_memory", "cx_mem", "cx_dbgc";
+		interrupts = <GIC_SPI 177 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "kgsl_3d0_irq";
+
+		clocks = <&gpucc GPU_CC_GX_GFX3D_CLK>,
+			 <&gpucc GPU_CC_AHB_CLK>,
+			 <&gcc GCC_BIMC_GPU_AXI_CLK>,
+			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+			 <&gpucc GPU_CC_CX_GMU_CLK>,
+			 <&gpucc GPU_CC_CXO_CLK>;
+		clock-names = "core",
+			      "iface",
+			      "mem_iface",
+			      "alt_mem_iface",
+			      "gmu",
+			      "xo";
+
+		iommus = <&adreno_smmu 0>;
+		power-domains = <&rpmpd SM6375_VDDCX>, <&rpmpd SM6375_VDDGX>,
+				<&rpmpd SM6375_VDDMX>;
+		power-domain-names = "cx", "gx", "mx";
+		operating-points-v2 = <&gpu_opp_table>;
+		qcom,gmu = <&gmu>;
+		qcom,chipid = <0x06010901>;
+		#cooling-cells = <2>;
+
+		status = "okay";
+
+		gpu_zap_shader: zap-shader {
+			memory-region = <&pil_gpu_micro_code_mem>;
+			firmware-name = "a615_zap.mdt";
+		};
+
+
+
+		gpu_opp_table: opp-table {
+			compatible = "operating-points-v2";
+
+			/* Stable GPLL0 set; CX/GX/MX use the matching corner. */
+			opp-600000000 {
+				opp-hz = /bits/ 64 <600000000>;
+				required-opps = <&rpmpd_opp_nom>,
+						<&rpmpd_opp_nom>,
+						<&rpmpd_opp_nom>;
+			};
+			opp-400000000 {
+				opp-hz = /bits/ 64 <400000000>;
+				required-opps = <&rpmpd_opp_svs>,
+						<&rpmpd_opp_svs>,
+						<&rpmpd_opp_svs>;
+			};
+			opp-300000000 {
+				opp-hz = /bits/ 64 <300000000>;
+				required-opps = <&rpmpd_opp_low_svs>,
+						<&rpmpd_opp_low_svs>,
+						<&rpmpd_opp_low_svs>;
+			};
+		};
+	};
+
+	gmu: gmu@596a000 {
+		compatible = "qcom,adreno-gmu-wrapper";
+		reg = <0 0x0596a000 0 0x30000>;
+		reg-names = "gmu";
+
+		/* The wrapper GMU still needs its CX clock running for the
+		 * CM3/SPTPRAC registers to respond.
+		 */
+		clocks = <&gpucc GPU_CC_CX_GMU_CLK>;
+		clock-names = "gmu";
+
+		power-domains = <&gpucc GPU_CX_GDSC>, <&gpucc GPU_GX_GDSC>;
+		power-domain-names = "cx", "gx";
+
+		status = "okay";
+	};
+};
+
+/* The GPU uses SID 0 and needs the Adreno SMMU implementation to expose
+ * per-process page tables (TTBR1) - without the qcom,adreno-smmu
+ * compatible the GPU driver falls back and warns on private VM creation.
+ */
+&adreno_smmu {
+	compatible = "qcom,sm6375-smmu-v2", "qcom,adreno-smmu", "qcom,smmu-v2";
+};
