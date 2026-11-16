@@ -7,6 +7,7 @@
 #include <linux/clk-provider.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 
@@ -372,6 +373,7 @@ static struct gdsc gpu_gx_gdsc = {
 	.pd = {
 		.name = "gpu_gx_gdsc",
 	},
+	.parent = &gpu_cx_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
 	.flags = CLAMP_IO | SW_RESET | AON_RESET,
 };
@@ -438,6 +440,9 @@ static int gpucc_sm6375_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	/* Keep the GX/MX parents above retention while the GPUCC is probed. */
+	dev_pm_genpd_set_performance_state(&pdev->dev, 64);
+
 	ret = pm_runtime_resume_and_get(&pdev->dev);
 	if (ret)
 		return ret;
@@ -450,7 +455,6 @@ static int gpucc_sm6375_probe(struct platform_device *pdev)
 
 	clk_lucid_pll_configure(&gpucc_pll0, regmap, &gpucc_pll0_config);
 	clk_lucid_pll_configure(&gpucc_pll1, regmap, &gpucc_pll1_config);
-
 	ret = qcom_cc_really_probe(&pdev->dev, &gpucc_sm6375_desc, regmap);
 	pm_runtime_put(&pdev->dev);
 
