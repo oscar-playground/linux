@@ -29,6 +29,9 @@ static struct {
 	int local_node;
 } qrtr_ns;
 
+#define QRTR_NS_ANNOUNCE_RETRIES	50
+#define QRTR_NS_ANNOUNCE_INTERVAL_MS	100
+
 static const char * const qrtr_ctrl_pkt_strings[] = {
 	[QRTR_TYPE_HELLO]	= "hello",
 	[QRTR_TYPE_BYE]		= "bye",
@@ -70,7 +73,13 @@ struct qrtr_node {
 	unsigned int id;
 	struct xarray servers;
 	u32 server_count;
+
+	struct delayed_work announce_work;
+	struct sockaddr_qrtr announce_sq;
+	unsigned int announce_tries;
 };
+
+static void qrtr_ns_announce_work(struct work_struct *work);
 
 /* Max nodes, server, lookup limits are chosen based on the current platform
  * requirements. If the requirement changes in the future, these values can be
@@ -102,6 +111,7 @@ static struct qrtr_node *node_get(unsigned int node_id)
 
 	node->id = node_id;
 	xa_init(&node->servers);
+	INIT_DELAYED_WORK(&node->announce_work, qrtr_ns_announce_work);
 
 	if (xa_store(&nodes, node_id, node, GFP_KERNEL)) {
 		kfree(node);
@@ -218,7 +228,8 @@ static int announce_servers(struct sockaddr_qrtr *sq)
 	struct qrtr_server *srv;
 	struct qrtr_node *node;
 	unsigned long index;
-	int ret;
+	int ret = 0;
+	int err;
 
 	node = node_get(qrtr_ns.local_node);
 	if (!node)
@@ -226,16 +237,51 @@ static int announce_servers(struct sockaddr_qrtr *sq)
 
 	/* Announce the list of servers registered in this node */
 	xa_for_each(&node->servers, index, srv) {
-		ret = service_announce_new(sq, srv);
-		if (ret < 0) {
-			if (ret == -ENODEV)
+		err = service_announce_new(sq, srv);
+		if (err < 0) {
+			/*
+			 * -EAGAIN means the local HELLO handshake has not
+			 * completed yet; -ENODEV means the remote endpoint is
+			 * not registered yet.  Both are transient and the
+			 * announcement is retried below.
+			 */
+			if (err == -EAGAIN || err == -ENODEV) {
+				ret = err;
 				continue;
+			}
 
-			pr_err("failed to announce new service\n");
-			return ret;
+			pr_err_ratelimited("failed to announce %u:%u to %u:%u: %d\n",
+					   srv->service, srv->instance,
+					   sq->sq_node, sq->sq_port, err);
+			ret = err;
 		}
 	}
-	return 0;
+	return ret;
+}
+
+static void qrtr_ns_announce_work(struct work_struct *work)
+{
+	struct qrtr_node *node = container_of(to_delayed_work(work),
+					      struct qrtr_node, announce_work);
+	int ret;
+
+	ret = announce_servers(&node->announce_sq);
+	if (ret == -EAGAIN || ret == -ENODEV) {
+		if (++node->announce_tries < QRTR_NS_ANNOUNCE_RETRIES) {
+			queue_delayed_work(qrtr_ns.workqueue,
+					   &node->announce_work,
+					   msecs_to_jiffies(QRTR_NS_ANNOUNCE_INTERVAL_MS));
+		} else {
+			pr_warn_ratelimited("QRTR: announcement to %u:%u failed after %u tries: %d\n",
+					    node->announce_sq.sq_node,
+					    node->announce_sq.sq_port,
+					    node->announce_tries, ret);
+		}
+	} else if (ret < 0) {
+		pr_err_ratelimited("QRTR: announcement to %u:%u failed: %d\n",
+				   node->announce_sq.sq_node,
+				   node->announce_sq.sq_port, ret);
+	}
 }
 
 static struct qrtr_server *server_add(unsigned int service,
@@ -329,7 +375,27 @@ static int server_del(struct qrtr_node *node, unsigned int port, bool bcast)
 
 static int ctrl_cmd_hello(struct sockaddr_qrtr *sq)
 {
-	return announce_servers(sq);
+	struct qrtr_node *node;
+	int ret;
+
+	node = node_get(sq->sq_node);
+	if (!node)
+		return -ENOMEM;
+
+	ret = announce_servers(sq);
+	cancel_delayed_work(&node->announce_work);
+
+	if (ret == -EAGAIN || ret == -ENODEV) {
+		node->announce_sq = *sq;
+		node->announce_tries = 0;
+		queue_delayed_work(qrtr_ns.workqueue, &node->announce_work,
+				   msecs_to_jiffies(QRTR_NS_ANNOUNCE_INTERVAL_MS));
+	} else if (ret < 0) {
+		pr_err_ratelimited("QRTR: announcement to %u:%u failed: %d\n",
+				   sq->sq_node, sq->sq_port, ret);
+	}
+
+	return ret;
 }
 
 static int ctrl_cmd_bye(struct sockaddr_qrtr *from)
@@ -350,6 +416,8 @@ static int ctrl_cmd_bye(struct sockaddr_qrtr *from)
 	node = node_get(from->sq_node);
 	if (!node)
 		return 0;
+
+	cancel_delayed_work_sync(&node->announce_work);
 
 	/* Advertise removal of this client to all servers of remote node */
 	xa_for_each(&node->servers, index, srv)
@@ -778,11 +846,16 @@ EXPORT_SYMBOL_GPL(qrtr_ns_init);
 
 void qrtr_ns_remove(void)
 {
+	struct qrtr_node *node;
+	unsigned long index;
+
 	write_lock_bh(&qrtr_ns.sock->sk->sk_callback_lock);
 	qrtr_ns.sock->sk->sk_data_ready = qrtr_ns.saved_data_ready;
 	write_unlock_bh(&qrtr_ns.sock->sk->sk_callback_lock);
 
 	cancel_work_sync(&qrtr_ns.work);
+	xa_for_each(&nodes, index, node)
+		cancel_delayed_work_sync(&node->announce_work);
 	synchronize_net();
 	destroy_workqueue(qrtr_ns.workqueue);
 
