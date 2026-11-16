@@ -140,6 +140,24 @@
 
 };
 
+/* SE1 is the WCN3990 Bluetooth HCI transport (vendor hsuart0). */
+&uart1 {
+	status = "okay";
+
+	bluetooth: bluetooth {
+		compatible = "qcom,wcn3990-bt";
+
+		vddio-supply = <&pm6125_l9>;
+		vddxo-supply = <&pm6125_l16>;
+		vddrf-supply = <&pm6125_l2>;
+		vddch0-supply = <&pm6125_l23>;
+
+		swctrl-gpios = <&tlmm 69 GPIO_ACTIVE_HIGH>;
+		/* real BT address from the modem (qmicli --dms-get-mac-address=bt) */
+		local-bd-address = [94 28 8a 39 df c4];
+		max-speed = <3200000>;
+	};
+};
 
 /* ---- USB peripheral for adb / usb-net during bring-up ---- */
 &usb_1 {
