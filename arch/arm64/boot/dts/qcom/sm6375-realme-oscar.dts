@@ -240,6 +240,81 @@
 	/delete-property/ domain-idle-states;
 };
 
+/* Touch = Ilitek ILI7807S.  It is wired to QUP SPI SE2 (SCK 56, MOSI 46,
+ * MISO 45, CS 57, reset GPIO21, irq GPIO22) but the engine cannot be used to
+ * fetch reports: the chip keeps them on the bus for less than a millisecond
+ * after its interrupt pulse, so the driver clocks the bus by hand from the
+ * interrupt handler.
+ */
+&tlmm {
+	typec_int_default: typec-int-default-state {
+		pins = "gpio124";
+		function = "gpio";
+		bias-pull-up;
+	};
+
+	ts_spi_pins: ts-spi-pins {
+		pins = "gpio45", "gpio46", "gpio56", "gpio57";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	qup_spi2_default: qup-spi2-default-state {
+		pins = "gpio45", "gpio46", "gpio56", "gpio57";
+		function = "qup02";
+		drive-strength = <6>;
+		bias-disable;
+	};
+
+	ts_reset_pins: ts-reset-pins {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	ts_int_pins: ts-int-pins {
+		pins = "gpio22";
+		function = "gpio";
+		bias-pull-up;
+	};
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&spi2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_spi2_default>;
+	status = "okay";
+
+	spidev@1 {
+		compatible = "rohm,dh2228fv";
+		reg = <1>;
+		spi-max-frequency = <15000000>;
+	};
+};
+
+/ {
+	ili_touch: touchscreen {
+		compatible = "ilitek,ili7807s";
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_spi_pins>, <&ts_reset_pins>, <&ts_int_pins>;
+
+		sck-gpios = <&tlmm 56 GPIO_ACTIVE_HIGH>;
+		mosi-gpios = <&tlmm 46 GPIO_ACTIVE_HIGH>;
+		miso-gpios = <&tlmm 45 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&tlmm 57 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
+		int-gpios = <&tlmm 22 GPIO_ACTIVE_LOW>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+	};
+};
 
 /* UFS (internal storage, bootdevice=4804000.ufshc): grafted via sm6375-ufs.dtsi.
  * BLOCKED: phy-qcom-qmp-ufs.c has no sm6375 config (only sm6350) -> needs a driver
