@@ -287,6 +287,11 @@
 	status = "okay";
 };
 
+/* Modem (MSS) runs the WPSS/WLAN firmware on holi; QRTR reaches the WLFW
+ * service over its GLINK IPCRTR channel, so ath10k needs it up for WiFi.
+ * auto_boot=false in the PAS descriptor -> started from userspace.
+ */
+&remoteproc_mss  { firmware-name = "qcom/sm6375/realme/oscar/modem.mbn"; status = "okay"; };
 /* Video codec (iris/venus): no DT node label exists in upstream sm6375.dtsi
  * yet (only pil_video_mem reserved region). venus.mbn is still packaged in
  * firmware-realme-oscar so it is present for when the iris node/driver lands.
