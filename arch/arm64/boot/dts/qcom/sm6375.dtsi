@@ -1517,7 +1517,6 @@
 				 <&gcc GCC_GPU_GPLL0_DIV_CLK_SRC>,
 				 <&gcc GCC_GPU_SNOC_DVM_GFX_CLK>;
 			power-domains = <&rpmpd SM6375_VDDGX>;
-			required-opps = <&rpmpd_opp_low_svs>;
 			#clock-cells = <1>;
 			#reset-cells = <1>;
 			#power-domain-cells = <1>;
