@@ -1508,6 +1508,12 @@ static int va_macro_set_lpass_codec_version(struct va_macro *va)
 		case 0:
 			version = LPASS_CODEC_VERSION_2_0;
 			break;
+		case 2:
+			/* holi (SM6375) VA macro reports 2.2.0; it uses the
+			 * same register layout as the 2.1 (pre-2.5) codecs.
+			 */
+			version = LPASS_CODEC_VERSION_2_1;
+			break;
 		case 5:
 			version = LPASS_CODEC_VERSION_2_5;
 			break;
