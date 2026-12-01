@@ -35,6 +35,7 @@
 #include "sm6375-ufs-oscar.dtsi"
 #include "sm6375-gpu-oscar.dtsi"
 #include "sm6375-display-oscar.dtsi"
+#include "sm6375-audio-oscar.dtsi"
 
 /* On this board the power-on (kpdpwr + resin) lives on PM6125 @0x800 (confirmed
  * from the live dump). PMK8350 also ships a pon@1300 with the same pon_pwrkey /
