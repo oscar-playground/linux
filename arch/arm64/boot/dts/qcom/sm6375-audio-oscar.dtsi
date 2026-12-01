@@ -12,6 +12,8 @@
 
 &remoteproc_adsp {
 	firmware-name = "qcom/sm6375/realme/oscar/adsp.mdt";
+	/* Started by userspace once /lib/firmware is available. */
+	qcom,no-auto-boot;
 	status = "okay";
 
 	glink-edge {
