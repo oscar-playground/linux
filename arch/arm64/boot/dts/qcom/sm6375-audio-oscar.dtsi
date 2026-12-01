@@ -75,7 +75,10 @@
 					#address-cells = <1>;
 					#size-cells = <0>;
 					#sound-dai-cells = <1>;
-					iommus = <&apps_smmu 0x1801 0x0>;
+					/* holi routes the audio buffers through the
+					 * ADSP SMMU context 0xa1 (vendor audio ion).
+					 */
+					iommus = <&apps_smmu 0xa1 0x0>;
 
 					dai@0 {
 						reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
@@ -234,7 +237,10 @@
 	};
 
 	vamacro: codec@a730000 {
-		compatible = "qcom,sm8250-lpass-va-macro";
+		/* The holi VA macro contains the codec TX SoundWire master,
+		 * so it needs the variant that enables the SWR clock.
+		 */
+		compatible = "qcom,sm8450-lpass-va-macro";
 		reg = <0 0x0a730000 0 0x1000>;
 
 		pinctrl-names = "default";
@@ -245,8 +251,9 @@
 		 * only (see the clock_audio_va_1/2 nodes in the vendor DT).
 		 */
 		clocks = <&q6afecc LPASS_CLK_ID_VA_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
-			 <&q6afecc LPASS_CLK_ID_VA_CORE_2X_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
-		clock-names = "mclk", "npl";
+			 <&q6afecc LPASS_CLK_ID_VA_CORE_2X_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "mclk", "npl", "dcodec";
 
 		#clock-cells = <0>;
 		clock-output-names = "fsgen";
@@ -262,8 +269,9 @@
 
 		clocks = <&q6afecc LPASS_CLK_ID_RX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
 			 <&q6afecc LPASS_CLK_ID_RX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
+			 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
 			 <&vamacro>;
-		clock-names = "mclk", "npl", "fsgen";
+		clock-names = "mclk", "npl", "dcodec", "fsgen";
 
 		#clock-cells = <0>;
 		clock-output-names = "mclk";
