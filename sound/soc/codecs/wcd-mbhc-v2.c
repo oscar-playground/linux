@@ -1467,6 +1467,9 @@ int wcd_dt_parse_mbhc_data(struct device *dev, struct wcd_mbhc_config *cfg)
 	else
 		cfg->gnd_swh = true;
 
+	/* Ground switch detection is needed for 3-pole (TRS) plugs */
+	cfg->gnd_det_en = of_property_read_bool(np, "qcom,mbhc-gnd-det-en");
+
 	ret = of_property_read_u32(np, "qcom,mbhc-headset-vthreshold-microvolt",
 				   &microvolt);
 	if (ret)

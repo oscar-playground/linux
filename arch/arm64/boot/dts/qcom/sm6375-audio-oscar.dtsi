@@ -143,20 +143,6 @@
 };
 
 / {
-	/*
-	 * The vendor DT drives the WCD937x from LDO11/LDO14 of the primary
-	 * PMIC and from the boost.  The boost is still a fixed placeholder
-	 * (it lives on the secondary PMIC), but the two LDOs are real RPM
-	 * regulators and have to be enabled for the codec analog part.
-	 */
-	vreg_bob_3p296: regulator-bob-3p296 {
-		compatible = "regulator-fixed";
-		regulator-name = "vreg_bob_3p296";
-		regulator-min-microvolt = <3296000>;
-		regulator-max-microvolt = <3296000>;
-		regulator-always-on;
-	};
-
 	wcd937x: audio-codec {
 		compatible = "qcom,wcd9370-codec";
 		reset-gpios = <&tlmm 83 GPIO_ACTIVE_LOW>;
@@ -164,11 +150,16 @@
 		vdd-buck-supply = <&vreg_l14a_1p8>;
 		vdd-rxtx-supply = <&vreg_l11a_1p8>;
 		vdd-px-supply = <&vreg_l11a_1p8>;
-		vdd-mic-bias-supply = <&vreg_bob_3p296>;
+		/* No RPM BOB driver on the PM6125 variant: the vendor stubs
+		 * the boost, so use the always-on 3.3 V PMR735A LDO7 rail. */
+		vdd-mic-bias-supply = <&pmr735a_l7>;
 
 		qcom,micbias1-microvolt = <1800000>;
 		qcom,micbias2-microvolt = <1800000>;
 		qcom,micbias3-microvolt = <1800000>;
+
+		/* 3-pole headphone jack: use the ground switch detection */
+		qcom,mbhc-gnd-det-en;
 
 		qcom,rx-device = <&wcd937x_rx>;
 		qcom,tx-device = <&wcd937x_tx>;
