@@ -7,9 +7,11 @@
  * are described in the second stage of the bring-up.
  */
 
+#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/soc/qcom,apr.h>
 #include <dt-bindings/sound/qcom,q6afe.h>
 #include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
 #include <dt-bindings/soc/qcom,gpr.h>
 
 /* Vendor layout: the ADSP image needs 40 MiB; the CDSP region is moved out
@@ -124,6 +126,55 @@
 };
 
 / {
+	/*
+	 * The vendor DT drives the WCD937x from PM6350 LDO11/LDO14 and the
+	 * PM6150L boost.  Mainline has no PM6350 regulator driver yet, so the
+	 * rails are modelled as always-on fixed regulators: they are enabled
+	 * by the bootloader and only need to be voted "on" by the codec.
+	 */
+	vreg_l11a_1p8: regulator-l11a-1p8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_l11a_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	vreg_l14a_1p8: regulator-l14a-1p8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_l14a_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	vreg_bob_3p296: regulator-bob-3p296 {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_bob_3p296";
+		regulator-min-microvolt = <3296000>;
+		regulator-max-microvolt = <3296000>;
+		regulator-always-on;
+	};
+
+	wcd937x: audio-codec {
+		compatible = "qcom,wcd9370-codec";
+		reset-gpios = <&tlmm 83 GPIO_ACTIVE_LOW>;
+
+		vdd-buck-supply = <&vreg_l14a_1p8>;
+		vdd-rxtx-supply = <&vreg_l11a_1p8>;
+		vdd-px-supply = <&vreg_l11a_1p8>;
+		vdd-mic-bias-supply = <&vreg_bob_3p296>;
+
+		qcom,micbias1-microvolt = <1800000>;
+		qcom,micbias2-microvolt = <1800000>;
+		qcom,micbias3-microvolt = <1800000>;
+
+		qcom,rx-device = <&wcd937x_rx>;
+		qcom,tx-device = <&wcd937x_tx>;
+
+		#sound-dai-cells = <1>;
+	};
+
 	sound {
 		compatible = "qcom,sm8250-sndcard";
 		model = "oscar";
@@ -135,13 +186,59 @@
 				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
 			};
 		};
+
+		wcd-playback-dai-link {
+			link-name = "WCD Playback";
+
+			cpu {
+				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+			};
+
+			codec {
+				sound-dai = <&wcd937x 0>, <&swr1 0>, <&rxmacro 0>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+
+		wcd-capture-dai-link {
+			link-name = "WCD Capture";
+
+			cpu {
+				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+			};
+
+			codec {
+				sound-dai = <&wcd937x 1>, <&swr0 0>, <&vamacro 0>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
 	};
 };
 
 &soc {
+	/* The SM6375 LPI TLMM is register compatible with the SM6350 one. */
+	lpi_tlmm: pinctrl@a7c0000 {
+		compatible = "qcom,sm6350-lpass-lpi-pinctrl";
+		reg = <0 0x0a7c0000 0 0x20000>,
+		      <0 0x0a95a000 0 0x10000>;
+
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpio-ranges = <&lpi_tlmm 0 0 15>;
+	};
+
 	vamacro: codec@a730000 {
 		compatible = "qcom,sm8250-lpass-va-macro";
 		reg = <0 0x0a730000 0 0x1000>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&tx_swr_clk_active>, <&tx_swr_data_active>;
 
 		/* The holi firmware does not implement the AFE core HW vote;
 		 * the vendor driver feeds the macros from the LPASS MCLKs
@@ -159,6 +256,9 @@
 		compatible = "qcom,sm8250-lpass-rx-macro";
 		reg = <0 0x0a600000 0 0x1000>;
 
+		pinctrl-names = "default";
+		pinctrl-0 = <&rx_swr_clk_active>, <&rx_swr_data_active>;
+
 		clocks = <&q6afecc LPASS_CLK_ID_RX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
 			 <&q6afecc LPASS_CLK_ID_RX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
 			 <&vamacro>;
@@ -167,5 +267,105 @@
 		#clock-cells = <0>;
 		clock-output-names = "mclk";
 		#sound-dai-cells = <1>;
+	};
+
+	/* WCD937x RX SoundWire master, part of the RX macro. */
+	swr1: soundwire@a610000 {
+		compatible = "qcom,soundwire-v1.6.0";
+		reg = <0 0x0a610000 0 0x2000>;
+		interrupts = <GIC_SPI 297 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&rxmacro>;
+		clock-names = "iface";
+		label = "RX";
+
+		qcom,din-ports = <0>;
+		qcom,dout-ports = <6>;
+
+		qcom,ports-sinterval-low = /bits/ 8 <0x03 0x3f 0x1f 0x03 0x03 0x03>;
+		qcom,ports-offset1 = /bits/ 8 <0x00 0x00 0x0b 0x01 0x01 0x01>;
+		qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x0b 0x00 0x00 0x00>;
+		qcom,ports-lane-control = /bits/ 8 <0x01 0x00 0x00 0x00 0x00 0x00>;
+		qcom,ports-block-pack-mode = /bits/ 8 <0xff 0x00 0x01 0xff 0xff 0xff>;
+		qcom,ports-hstart = /bits/ 8 <0xff 0x03 0xff 0xff 0xff 0xff>;
+		qcom,ports-hstop = /bits/ 8 <0xff 0x06 0xff 0xff 0xff 0xff>;
+		qcom,ports-word-length = /bits/ 8 <0x01 0x07 0x04 0xff 0xff 0xff>;
+		qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff 0xff 0x00 0xff>;
+
+		#sound-dai-cells = <1>;
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		wcd937x_rx: codec@0,4 {
+			compatible = "sdw20217010a00";
+			reg = <0 4>;
+
+			qcom,rx-port-mapping = <1 2 3 4 5>;
+			qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
+		};
+	};
+
+	/* WCD937x TX SoundWire master, part of the VA macro. */
+	swr0: soundwire@a740000 {
+		compatible = "qcom,soundwire-v1.6.0";
+		reg = <0 0x0a740000 0 0x2000>;
+		interrupts = <GIC_SPI 296 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&vamacro>;
+		clock-names = "iface";
+		label = "TX";
+
+		qcom,din-ports = <3>;
+		qcom,dout-ports = <0>;
+
+		qcom,ports-sinterval-low = /bits/ 8 <0x01 0x03 0x03>;
+		qcom,ports-offset1 = /bits/ 8 <0x01 0x00 0x02>;
+		qcom,ports-offset2 = /bits/ 8 <0x00 0x00 0x00>;
+		qcom,ports-hstart = /bits/ 8 <0xff 0xff 0xff>;
+		qcom,ports-hstop = /bits/ 8 <0xff 0xff 0xff>;
+		qcom,ports-word-length = /bits/ 8 <0xff 0x00 0xff>;
+		qcom,ports-block-pack-mode = /bits/ 8 <0xff 0xff 0xff>;
+		qcom,ports-block-group-count = /bits/ 8 <0xff 0xff 0xff>;
+		qcom,ports-lane-control = /bits/ 8 <0x00 0x01 0x00>;
+
+		#sound-dai-cells = <1>;
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		wcd937x_tx: codec@0,3 {
+			compatible = "sdw20217010a00";
+			reg = <0 3>;
+
+			qcom,tx-port-mapping = <1 1 2 3>;
+			qcom,tx-channel-mapping = /bits/ 8 <1 2 1 1 2 3 3 4 1 2 3 4>;
+		};
+	};
+};
+
+&lpi_tlmm {
+	rx_swr_clk_active: rx-swr-clk-active-state {
+		pins = "gpio3";
+		function = "swr_rx_clk";
+		drive-strength = <10>;
+		bias-disable;
+	};
+
+	rx_swr_data_active: rx-swr-data-active-state {
+		pins = "gpio4", "gpio5";
+		function = "swr_rx_data";
+		drive-strength = <10>;
+		bias-disable;
+	};
+
+	tx_swr_clk_active: tx-swr-clk-active-state {
+		pins = "gpio0";
+		function = "swr_tx_clk";
+		drive-strength = <10>;
+		bias-disable;
+	};
+
+	tx_swr_data_active: tx-swr-data-active-state {
+		pins = "gpio1", "gpio2", "gpio14";
+		function = "swr_tx_data";
+		drive-strength = <10>;
+		bias-disable;
 	};
 };
