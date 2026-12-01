@@ -47,6 +47,7 @@
 			q6afe: service@4 {
 				compatible = "qcom,q6afe";
 				reg = <APR_SVC_AFE>;
+				qcom,lpass-hw-block-ids;
 				qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
 
 				q6afedai: dais {

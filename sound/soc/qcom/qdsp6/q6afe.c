@@ -1892,10 +1892,26 @@ void q6afe_port_put(struct q6afe_port *port)
 }
 EXPORT_SYMBOL_GPL(q6afe_port_put);
 
+static uint32_t q6afe_lpass_block_id(struct q6afe *afe, uint32_t hw_block_id)
+{
+	if (!of_property_read_bool(afe->dev->of_node, "qcom,lpass-hw-block-ids"))
+		return hw_block_id;
+
+	/* The holi ADSP firmware numbers the macro/dcodec blocks 3/4 rather
+	 * than the DT clock IDs 102/103. */
+	if (hw_block_id == 102)
+		return 3;
+	if (hw_block_id == 103)
+		return 4;
+	return hw_block_id;
+}
+
 int q6afe_unvote_lpass_core_hw(struct device *dev, uint32_t hw_block_id,
 			       uint32_t client_handle)
 {
 	struct q6afe *afe = dev_get_drvdata(dev->parent);
+
+	hw_block_id = q6afe_lpass_block_id(afe, hw_block_id);
 	struct afe_cmd_remote_lpass_core_hw_devote_request *vote_cfg;
 	struct apr_pkt *pkt;
 	int ret = 0;
@@ -1931,6 +1947,8 @@ int q6afe_vote_lpass_core_hw(struct device *dev, uint32_t hw_block_id,
 			     const char *client_name, uint32_t *client_handle)
 {
 	struct q6afe *afe = dev_get_drvdata(dev->parent);
+
+	hw_block_id = q6afe_lpass_block_id(afe, hw_block_id);
 	struct afe_cmd_remote_lpass_core_hw_vote_request *vote_cfg;
 	struct apr_pkt *pkt;
 	int ret = 0;
