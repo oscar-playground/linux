@@ -278,6 +278,7 @@
 		clocks = <&rxmacro>;
 		clock-names = "iface";
 		label = "RX";
+		qcom,swrm-hctl-reg = <0x0a6a9098>;
 
 		qcom,din-ports = <1>;
 		qcom,dout-ports = <6>;
@@ -313,6 +314,7 @@
 		clocks = <&vamacro>;
 		clock-names = "iface";
 		label = "TX";
+		qcom,swrm-hctl-reg = <0x0a7ec100>;
 
 		qcom,din-ports = <4>;
 		qcom,dout-ports = <0>;

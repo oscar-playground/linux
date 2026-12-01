@@ -195,6 +195,8 @@ struct qcom_swrm_ctrl {
 	const unsigned int *reg_layout;
 	void __iomem *mmio;
 	struct reset_control *audio_cgcr;
+	/* Audio hw_ctl register used to open the SWR clock gate on holi */
+	void __iomem *hctl_reg;
 #ifdef CONFIG_DEBUG_FS
 	struct dentry *debugfs;
 #endif
@@ -945,6 +947,19 @@ static int qcom_swrm_init(struct qcom_swrm_ctrl *ctrl)
 
 	reset_control_reset(ctrl->audio_cgcr);
 
+	/*
+	 * On holi the SWR clock gate must be opened through the audio hw_ctl
+	 * register before the frame generator is programmed.  This mirrors
+	 * the vendor workaround for SWR >= 1.6.
+	 */
+	if (ctrl->hctl_reg) {
+		u32 hctl = readl(ctrl->hctl_reg);
+
+		hctl &= ~BIT(1);
+		writel(hctl, ctrl->hctl_reg);
+		usleep_range(500, 505);
+	}
+
 	ctrl->reg_write(ctrl, SWRM_MCP_FRAME_CTRL_BANK_ADDR(0), val);
 
 	/* Enable Auto enumeration */
@@ -1652,6 +1667,22 @@ static int qcom_swrm_probe(struct platform_device *pdev)
 		ctrl->mmio = devm_platform_ioremap_resource(pdev, 0);
 		if (IS_ERR(ctrl->mmio))
 			return PTR_ERR(ctrl->mmio);
+	}
+
+	if (of_property_present(dev->of_node, "qcom,swrm-hctl-reg")) {
+		u32 hctl_addr;
+
+		if (of_property_read_u32(dev->of_node, "qcom,swrm-hctl-reg",
+					 &hctl_addr)) {
+			ret = -EINVAL;
+			goto err_init;
+		}
+
+		ctrl->hctl_reg = devm_ioremap(dev, hctl_addr, 4);
+		if (!ctrl->hctl_reg) {
+			ret = -ENOMEM;
+			goto err_init;
+		}
 	}
 
 	if (data->sw_clk_gate_required) {
