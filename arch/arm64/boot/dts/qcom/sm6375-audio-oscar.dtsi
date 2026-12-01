@@ -128,29 +128,27 @@
 	};
 };
 
+&rpm_requests {
+	regulators-0 {
+		vreg_l11a_1p8: l11 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		vreg_l14a_1p8: l14 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+	};
+};
+
 / {
 	/*
-	 * The vendor DT drives the WCD937x from PM6350 LDO11/LDO14 and the
-	 * PM6150L boost.  Mainline has no PM6350 regulator driver yet, so the
-	 * rails are modelled as always-on fixed regulators: they are enabled
-	 * by the bootloader and only need to be voted "on" by the codec.
+	 * The vendor DT drives the WCD937x from LDO11/LDO14 of the primary
+	 * PMIC and from the boost.  The boost is still a fixed placeholder
+	 * (it lives on the secondary PMIC), but the two LDOs are real RPM
+	 * regulators and have to be enabled for the codec analog part.
 	 */
-	vreg_l11a_1p8: regulator-l11a-1p8 {
-		compatible = "regulator-fixed";
-		regulator-name = "vreg_l11a_1p8";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-		regulator-always-on;
-	};
-
-	vreg_l14a_1p8: regulator-l14a-1p8 {
-		compatible = "regulator-fixed";
-		regulator-name = "vreg_l14a_1p8";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-		regulator-always-on;
-	};
-
 	vreg_bob_3p296: regulator-bob-3p296 {
 		compatible = "regulator-fixed";
 		regulator-name = "vreg_bob_3p296";
