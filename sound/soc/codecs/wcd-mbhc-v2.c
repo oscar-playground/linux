@@ -788,6 +788,17 @@ static int wcd_mbhc_initialise(struct wcd_mbhc *mbhc)
 		wcd_mbhc_write_field(mbhc, WCD_MBHC_HS_L_DET_PULL_UP_CTRL,
 				mbhc->cfg->typec_analog_mux ? 0 : 3);
 
+	/* Configure for moisture detection when duty cycle is not enabled.
+	 * Otherwise disable moisture detection.  The moisture resistor loads
+	 * the jack-detect line, so it must be off for the mechanical switch
+	 * detection to see the plug.
+	 */
+	if (mbhc->cfg->moisture_en && mbhc->mbhc_cb->mbhc_moisture_config &&
+	    !mbhc->cfg->moisture_duty_cycle_en)
+		mbhc->mbhc_cb->mbhc_moisture_config(component);
+	else if (mbhc->mbhc_cb->mbhc_moisture_detect_en)
+		mbhc->mbhc_cb->mbhc_moisture_detect_en(component, false);
+
 	wcd_mbhc_write_field(mbhc, WCD_MBHC_HPHL_PLUG_TYPE, mbhc->cfg->hphl_swh);
 	wcd_mbhc_write_field(mbhc, WCD_MBHC_GND_PLUG_TYPE, mbhc->cfg->gnd_swh);
 	wcd_mbhc_write_field(mbhc, WCD_MBHC_SW_HPH_LP_100K_TO_GND, 1);
@@ -1455,6 +1466,7 @@ EXPORT_SYMBOL(wcd_mbhc_stop);
 int wcd_dt_parse_mbhc_data(struct device *dev, struct wcd_mbhc_config *cfg)
 {
 	struct device_node *np = dev->of_node;
+	u32 moist_cfg[3];
 	int ret, i, microvolt;
 
 	if (of_property_read_bool(np, "qcom,hphl-jack-type-normally-closed"))
@@ -1469,6 +1481,19 @@ int wcd_dt_parse_mbhc_data(struct device *dev, struct wcd_mbhc_config *cfg)
 
 	/* Ground switch detection is needed for 3-pole (TRS) plugs */
 	cfg->gnd_det_en = of_property_read_bool(np, "qcom,mbhc-gnd-det-en");
+
+	/* Moisture detection reference: <vref>, <iref>, <rref>.  The jack
+	 * detection line must not be loaded by the moisture resistor while
+	 * the mechanical switch is being polled, so boards describe the
+	 * same values as the stock firmware here.
+	 */
+	ret = of_property_read_u32_array(np, "qcom,msm-mbhc-moist-cfg",
+					 moist_cfg, 3);
+	if (!ret) {
+		cfg->moist_vref = moist_cfg[0];
+		cfg->moist_iref = moist_cfg[1];
+		cfg->moist_rref = moist_cfg[2];
+	}
 
 	ret = of_property_read_u32(np, "qcom,mbhc-headset-vthreshold-microvolt",
 				   &microvolt);
