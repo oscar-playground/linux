@@ -154,9 +154,10 @@
 		 * the boost, so use the always-on 3.3 V PMR735A LDO7 rail. */
 		vdd-mic-bias-supply = <&pmr735a_l7>;
 
-		qcom,micbias1-microvolt = <1800000>;
-		qcom,micbias2-microvolt = <1800000>;
-		qcom,micbias3-microvolt = <1800000>;
+		/* The stock firmware drives the MBHC/micbias block at 2.7 V. */
+		qcom,micbias1-microvolt = <2700000>;
+		qcom,micbias2-microvolt = <2700000>;
+		qcom,micbias3-microvolt = <2700000>;
 
 		/* 3-pole headphone jack: use the ground switch detection */
 		qcom,mbhc-gnd-det-en;
