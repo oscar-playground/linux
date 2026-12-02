@@ -162,6 +162,11 @@
 		/* 3-pole headphone jack: use the ground switch detection */
 		qcom,mbhc-gnd-det-en;
 
+		/* Keep the moisture Rref off the jack-detect line, as the
+		 * stock firmware does (<vref>, <iref>, <rref=R_OFF>).
+		 */
+		qcom,msm-mbhc-moist-cfg = <1>, <3>, <0>;
+
 		qcom,rx-device = <&wcd937x_rx>;
 		qcom,tx-device = <&wcd937x_tx>;
 
