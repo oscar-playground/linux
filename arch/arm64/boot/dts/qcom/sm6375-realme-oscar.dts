@@ -111,6 +111,15 @@
 		regulator-always-on;
 		regulator-boot-on;
 	};
+
+	/* The vibration motor is gated by the stock firmware's GPIO 101
+	 * switch (qcom,qpnp-vibrator-ldo with vib-type = <1> / GPIO).
+	 */
+	vibrator {
+		compatible = "gpio-vibrator";
+		enable-gpios = <&tlmm 101 GPIO_ACTIVE_HIGH>;
+		vcc-supply = <&vph_pwr>;
+	};
 };
 
 /* ---- debug console (QUP UART: serial@4a84000) ----
