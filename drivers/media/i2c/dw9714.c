@@ -78,8 +78,12 @@ static int dw9714_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct dw9714_device *dev_vcm = to_dw9714_vcm(ctrl);
 
-	if (ctrl->id == V4L2_CID_FOCUS_ABSOLUTE)
-		return dw9714_t_focus_vcm(dev_vcm, ctrl->val);
+	if (ctrl->id == V4L2_CID_FOCUS_ABSOLUTE) {
+		int ret = dw9714_t_focus_vcm(dev_vcm, ctrl->val);
+
+		dev_dbg(dev_vcm->sd.dev, "focus %u ret %d\n", ctrl->val, ret);
+		return ret;
+	}
 
 	return -EINVAL;
 }
@@ -261,6 +265,11 @@ static int __maybe_unused dw9714_vcm_suspend(struct device *dev)
 			dev_err_once(dev, "%s I2C failure: %d", __func__, ret);
 		usleep_range(DW9714_CTRL_DELAY_US, DW9714_CTRL_DELAY_US + 10);
 	}
+	/*
+	 * The lens is parked at code 0 now; keep the cached value in sync so
+	 * a later V4L2 write of the same value is not dropped as unchanged.
+	 */
+	dw9714_dev->current_val = 0;
 
 	ret = dw9714_power_down(dw9714_dev);
 	if (ret)
@@ -307,12 +316,15 @@ static int __maybe_unused dw9714_vcm_resume(struct device *dev)
 
 static const struct i2c_device_id dw9714_id_table[] = {
 	{ .name = DW9714_NAME },
+	{ .name = "fp5513" },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, dw9714_id_table);
 
 static const struct of_device_id dw9714_of_table[] = {
 	{ .compatible = "dongwoon,dw9714" },
+	/* Fitipower FP5513 is pin/register compatible with the DW9714A. */
+	{ .compatible = "fitipower,fp5513" },
 	{ { 0 } }
 };
 MODULE_DEVICE_TABLE(of, dw9714_of_table);
