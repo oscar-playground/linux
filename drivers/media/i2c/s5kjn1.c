@@ -25,6 +25,8 @@
 #define S5KJN1_REG_CTRL_MODE		CCI_REG8(0x0100)
 #define S5KJN1_MODE_STREAMING		BIT(0)
 
+#define S5KJN1_REG_GROUP_HOLD		CCI_REG16(0x0104)
+
 #define S5KJN1_REG_ORIENTATION		CCI_REG8(0x0101)
 #define S5KJN1_VFLIP			BIT(1)
 #define S5KJN1_HFLIP			BIT(0)
@@ -926,6 +928,15 @@ static int s5kjn1_enable_streams(struct v4l2_subdev *sd,
 			    ARRAY_SIZE(init_array_setting), &ret);
 	cci_multi_reg_write(s5kjn1->regmap, reg_list->regs,
 			    reg_list->num_regs, &ret);
+	if (ret)
+		goto error;
+
+	/*
+	 * The sensor powers up with the group-parameter hold asserted, which
+	 * buffers exposure/gain writes until it is released.  Drop it so the
+	 * controls below take effect immediately.
+	 */
+	cci_write(s5kjn1->regmap, S5KJN1_REG_GROUP_HOLD, 0, &ret);
 	if (ret)
 		goto error;
 
