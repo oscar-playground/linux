@@ -14,6 +14,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/media/video-interfaces.h>
 #include "sm6375.dtsi"
 #include "pm6125.dtsi"
 /* sm6375.dtsi forgot clock-frequency on this fixed clock */
@@ -138,6 +139,8 @@
 			compatible = "samsung,s5kjn1";
 			reg = <0x2d>;
 
+			lens-focus = <&vcm>;
+
 			vddd-supply = <&wl2868c_ldo1>;
 			vdda-supply = <&wl2868c_ldo3>;
 			vddio-supply = <&wl2868c_ldo6>;
@@ -156,8 +159,15 @@
 				camera_ep: endpoint {
 					data-lanes = <1 2 3 4>;
 					link-frequencies = /bits/ 64 <700000000>;
+					remote-endpoint = <&csiphy1_ep>;
 				};
 			};
+		};
+
+		vcm: lens@c {
+			compatible = "fitipower,fp5513";
+			reg = <0x0c>;
+			vcc-supply = <&wl2868c_ldo7>;
 		};
 	};
 };
@@ -432,4 +442,30 @@
 	vdd-3.3-ch0-supply = <&pm6125_l23>;
 	vdd-3.3-ch1-supply = <&pm6125_l21>;
 	status = "okay";
+};
+
+/* Rear main S5KJN1 is wired to CSIPHY1.  The CAMSS node itself stays
+ * disabled until the TFE530 driver has been validated.
+ */
+&camss {
+	status = "okay";
+
+	vdd-csiphy0-0p9-supply = <&pm6125_l7>;
+	vdd-csiphy0-1p25-supply = <&pm6125_l4>;
+	vdd-csiphy1-0p9-supply = <&pm6125_l7>;
+	vdd-csiphy1-1p25-supply = <&pm6125_l4>;
+	vdd-csiphy2-0p9-supply = <&pm6125_l7>;
+	vdd-csiphy2-1p25-supply = <&pm6125_l4>;
+	vdd-csiphy3-0p9-supply = <&pm6125_l7>;
+	vdd-csiphy3-1p25-supply = <&pm6125_l4>;
+
+	ports {
+		port@1 {
+			csiphy1_ep: endpoint {
+				data-lanes = <0 1 2 3>;
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				remote-endpoint = <&camera_ep>;
+			};
+		};
+	};
 };
