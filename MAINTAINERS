@@ -8047,6 +8047,7 @@ S:	Maintained
 T:	git git://linuxtv.org/media.git
 F:	Documentation/devicetree/bindings/media/i2c/dongwoon,dw9714.yaml
 F:	drivers/media/i2c/dw9714.c
+F:	drivers/media/i2c/lens-sensor-link.h
 
 DONGWOON DW9719 LENS VOICE COIL DRIVER
 M:	Daniel Scally <dan.scally@ideasonboard.com>

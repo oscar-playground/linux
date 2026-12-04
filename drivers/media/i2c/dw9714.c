@@ -11,6 +11,8 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-event.h>
 
+#include "lens-sensor-link.h"
+
 #define DW9714_NAME		"dw9714"
 #define DW9714_MAX_FOCUS_POS	1023
 /*
@@ -40,6 +42,7 @@ struct dw9714_device {
 	u16 current_val;
 	struct regulator *vcc;
 	struct gpio_desc *powerdown_gpio;
+	struct device_link *sensor_link;
 };
 
 static inline struct dw9714_device *to_dw9714_vcm(struct v4l2_ctrl *ctrl)
@@ -77,15 +80,28 @@ static int dw9714_t_focus_vcm(struct dw9714_device *dw9714_dev, u16 val)
 static int dw9714_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct dw9714_device *dev_vcm = to_dw9714_vcm(ctrl);
+	int ret;
 
-	if (ctrl->id == V4L2_CID_FOCUS_ABSOLUTE) {
-		int ret = dw9714_t_focus_vcm(dev_vcm, ctrl->val);
+	if (ctrl->id != V4L2_CID_FOCUS_ABSOLUTE)
+		return -EINVAL;
 
-		dev_dbg(dev_vcm->sd.dev, "focus %u ret %d\n", ctrl->val, ret);
-		return ret;
+	/*
+	 * With a sensor link the lens is only powered while the sensor is
+	 * streaming.  Cache the value when it is off; the next set_ctrl
+	 * during streaming applies it.
+	 */
+	if (dev_vcm->sensor_link &&
+	    pm_runtime_get_if_in_use(dev_vcm->sd.dev) <= 0) {
+		dev_vcm->current_val = ctrl->val;
+		return 0;
 	}
 
-	return -EINVAL;
+	ret = dw9714_t_focus_vcm(dev_vcm, ctrl->val);
+	if (dev_vcm->sensor_link)
+		pm_runtime_put(dev_vcm->sd.dev);
+
+	dev_dbg(dev_vcm->sd.dev, "focus %u ret %d\n", ctrl->val, ret);
+	return ret;
 }
 
 static const struct v4l2_ctrl_ops dw9714_vcm_ctrl_ops = {
@@ -94,12 +110,16 @@ static const struct v4l2_ctrl_ops dw9714_vcm_ctrl_ops = {
 
 static int dw9714_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 {
+	if (sd_to_dw9714_vcm(sd)->sensor_link)
+		return 0;
+
 	return pm_runtime_resume_and_get(sd->dev);
 }
 
 static int dw9714_close(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 {
-	pm_runtime_put(sd->dev);
+	if (!sd_to_dw9714_vcm(sd)->sensor_link)
+		pm_runtime_put(sd->dev);
 
 	return 0;
 }
@@ -212,6 +232,7 @@ static int dw9714_probe(struct i2c_client *client)
 
 	pm_runtime_set_active(&client->dev);
 	pm_runtime_enable(&client->dev);
+	dw9714_dev->sensor_link = lens_link_sensor(&client->dev);
 	pm_runtime_idle(&client->dev);
 
 	return 0;
@@ -229,6 +250,9 @@ static void dw9714_remove(struct i2c_client *client)
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct dw9714_device *dw9714_dev = sd_to_dw9714_vcm(sd);
 	int ret;
+
+	if (dw9714_dev->sensor_link)
+		device_link_del(dw9714_dev->sensor_link);
 
 	pm_runtime_disable(&client->dev);
 	if (!pm_runtime_status_suspended(&client->dev)) {
@@ -252,24 +276,42 @@ static int __maybe_unused dw9714_vcm_suspend(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct dw9714_device *dw9714_dev = sd_to_dw9714_vcm(sd);
+	struct device *sensor = dw9714_dev->sensor_link ?
+				dw9714_dev->sensor_link->supplier : NULL;
+	bool park;
 	int ret, val;
 
 	if (pm_runtime_suspended(&client->dev))
 		return 0;
 
-	for (val = dw9714_dev->current_val & ~(DW9714_CTRL_STEPS - 1);
-	     val >= 0; val -= DW9714_CTRL_STEPS) {
-		ret = dw9714_i2c_write(client,
-				       DW9714_VAL(val, DW9714_DEFAULT_S));
-		if (ret)
-			dev_err_once(dev, "%s I2C failure: %d", __func__, ret);
-		usleep_range(DW9714_CTRL_DELAY_US, DW9714_CTRL_DELAY_US + 10);
-	}
 	/*
-	 * The lens is parked at code 0 now; keep the cached value in sync so
-	 * a later V4L2 write of the same value is not dropped as unchanged.
+	 * The VCM's I2C lines are powered by the sensor.  At boot, before the
+	 * sensor has ever streamed, the VCM is unpowered, so parking it over
+	 * CCI would only time out.  With the sensor link the sensor is still
+	 * active when we get here during a stream stop, so the park write is
+	 * safe in that case.
 	 */
-	dw9714_dev->current_val = 0;
+	park = !sensor || pm_runtime_get_if_in_use(sensor) > 0;
+	if (park) {
+		for (val = dw9714_dev->current_val & ~(DW9714_CTRL_STEPS - 1);
+		     val >= 0; val -= DW9714_CTRL_STEPS) {
+			ret = dw9714_i2c_write(client,
+					       DW9714_VAL(val, DW9714_DEFAULT_S));
+			if (ret)
+				dev_err_once(dev, "%s I2C failure: %d",
+					     __func__, ret);
+			usleep_range(DW9714_CTRL_DELAY_US,
+				     DW9714_CTRL_DELAY_US + 10);
+		}
+		/*
+		 * The lens is parked at code 0 now; keep the cached value in
+		 * sync so a later V4L2 write of the same value is not dropped
+		 * as unchanged.
+		 */
+		dw9714_dev->current_val = 0;
+		if (sensor)
+			pm_runtime_put(sensor);
+	}
 
 	ret = dw9714_power_down(dw9714_dev);
 	if (ret)
@@ -299,6 +341,15 @@ static int __maybe_unused dw9714_vcm_resume(struct device *dev)
 		dev_err(dev, "Failed to power up: %d\n", ret);
 		return ret;
 	}
+
+	/*
+	 * The I2C side of the VCM is powered by the sensor's MCLK, which is
+	 * only running while the sensor streams.  The lens runtime-resumes
+	 * together with the sensor, before that.  Do not write the cached
+	 * position here; the next set_ctrl during streaming applies it.
+	 */
+	if (dw9714_dev->sensor_link)
+		return 0;
 
 	for (val = dw9714_dev->current_val % DW9714_CTRL_STEPS;
 	     val < dw9714_dev->current_val + DW9714_CTRL_STEPS - 1;
