@@ -2033,6 +2033,24 @@ static const struct camss_subdev_resources vfe_res_sm6375[] = {
 	},
 };
 
+static const struct resources_icc icc_res_sm6375[] = {
+	{
+		.name = "ahb",
+		.icc_bw_tbl.avg = 150000,
+		.icc_bw_tbl.peak = 300000,
+	},
+	{
+		.name = "hf_mnoc",
+		.icc_bw_tbl.avg = 2097152,
+		.icc_bw_tbl.peak = 2097152,
+	},
+	{
+		.name = "sf_mnoc",
+		.icc_bw_tbl.avg = 2097152,
+		.icc_bw_tbl.peak = 2097152,
+	},
+};
+
 static const struct resources_icc icc_res_sm6350[] = {
 	{
 		.name = "ahb",
@@ -5887,6 +5905,8 @@ static const struct camss_resources sm6375_resources = {
 	.csiphy_res = csiphy_res_sm6375,
 	.csid_res = csid_res_sm6375,
 	.vfe_res = vfe_res_sm6375,
+	.icc_res = icc_res_sm6375,
+	.icc_path_num = ARRAY_SIZE(icc_res_sm6375),
 	.csiphy_num = ARRAY_SIZE(csiphy_res_sm6375),
 	.csid_num = ARRAY_SIZE(csid_res_sm6375),
 	.vfe_num = ARRAY_SIZE(vfe_res_sm6375),

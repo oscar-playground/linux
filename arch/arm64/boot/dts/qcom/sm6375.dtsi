@@ -1047,6 +1047,14 @@
 				      "csid0", "csid0_cphy_rx", "vfe0",
 				      "rt_axi", "nrt_axi";
 
+			interconnects = <&bimc MASTER_AMPSS_M0 RPM_ACTIVE_TAG
+					 &config_noc SLAVE_CAMERA_CFG RPM_ACTIVE_TAG>,
+					<&mmrt_virt MASTER_CAMNOC_HF RPM_ALWAYS_TAG
+					 &bimc SLAVE_EBI RPM_ALWAYS_TAG>,
+					<&mmnrt_virt MASTER_CAMNOC_SF RPM_ALWAYS_TAG
+					 &bimc SLAVE_EBI RPM_ALWAYS_TAG>;
+			interconnect-names = "ahb", "hf_mnoc", "sf_mnoc";
+
 			status = "disabled";
 
 			ports {
