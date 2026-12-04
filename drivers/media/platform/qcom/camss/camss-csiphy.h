@@ -37,6 +37,7 @@ struct csiphy_lane {
  * @clk:      clock lane configuration (only for D-PHY)
  */
 struct csiphy_lanes_cfg {
+	enum v4l2_mbus_type phy_cfg;
 	int num_data;
 	struct csiphy_lane *data;
 	struct csiphy_lane clk;
@@ -105,6 +106,7 @@ struct csiphy_device {
 	struct media_pad pads[MSM_CSIPHY_PADS_NUM];
 	void __iomem *base;
 	void __iomem *base_clk_mux;
+	void __iomem *ppi_base;
 	u32 irq;
 	char irq_name[30];
 	char name[16];

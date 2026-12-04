@@ -11,6 +11,7 @@
 #include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/of_graph.h>
@@ -264,6 +265,34 @@ static int csiphy_set_power_legacy(struct v4l2_subdev *sd, int on)
  *
  * Return 0 on success or a negative error code otherwise
  */
+static void csiphy_ppi100_init(struct csiphy_device *csiphy, bool cphy)
+{
+	void __iomem *ppi = csiphy->ppi_base;
+	u32 status;
+
+	dev_dbg(csiphy->camss->dev, "PPI%u init\n", csiphy->id);
+	if (!ppi)
+		return;
+
+	writel(0, ppi + 0x6c);
+	writel(BIT(0), ppi + 0x70);
+	writel(BIT(0), ppi + 0x7c);
+	writel(BIT(1), ppi + 0x78);
+
+	if (readl_poll_timeout(ppi + 0x68, status, status & BIT(0),
+			       1000, 500000))
+		dev_err(csiphy->camss->dev, "PPI%u reset timeout\n", csiphy->id);
+
+	writel(BIT(0), ppi + 0x74);
+	writel(BIT(0), ppi + 0x78);
+
+	/* 3 lanes: 0x70 D-PHY, 0x73 C-PHY (CPHY_DLX_SEL 0/1) */
+	writel(cphy ? 0x73 : 0x70, ppi + 0x60);
+
+	dev_info(csiphy->camss->dev, "PPI%u cfg=%#x status=%#x\n",
+		 csiphy->id, readl(ppi + 0x60), readl(ppi + 0x68));
+}
+
 static int csiphy_stream_on_legacy(struct csiphy_device *csiphy)
 {
 	struct csiphy_config *cfg = &csiphy->cfg;
@@ -296,6 +325,10 @@ static int csiphy_stream_on_legacy(struct csiphy_device *csiphy)
 		/* Enforce reg write ordering between clk mux & lane enabling */
 		wmb();
 	}
+
+	if (csiphy->camss->res->version == CAMSS_6375)
+		csiphy_ppi100_init(csiphy,
+			csiphy->cfg.csi2->lane_cfg.phy_cfg == V4L2_MBUS_CSI2_CPHY);
 
 	csiphy->res->hw_ops->lanes_enable(csiphy, cfg, link_freq, lane_mask);
 
@@ -412,6 +445,8 @@ static int csiphy_set_stream(struct v4l2_subdev *sd, int enable)
 {
 	struct csiphy_device *csiphy = v4l2_get_subdevdata(sd);
 	int ret = 0;
+
+	dev_info(csiphy->camss->dev, "CSIPHY%u stream %d\n", csiphy->id, enable);
 
 	if (enable)
 		ret = csiphy_stream_on(csiphy);
@@ -682,6 +717,10 @@ int msm_csiphy_subdev_init_legacy(struct camss *camss,
 	csiphy->id = id;
 	csiphy->cfg.combo_mode = 0;
 	csiphy->res = &res->csiphy;
+
+	if (camss->res->version == CAMSS_6375)
+		csiphy->ppi_base = devm_ioremap(dev,
+			0x5cb3000 + 0x200 * id, 0x200);
 
 	ret = csiphy->res->hw_ops->init(csiphy);
 	if (ret)
