@@ -1764,6 +1764,77 @@ static const struct camss_subdev_resources csiphy_res_sm6350[] = {
 	}
 };
 
+static const struct camss_subdev_resources csiphy_res_sm6375[] = {
+	/* CSIPHY0 */
+	{
+		.regulators = {
+			{ .supply = "vdd-csiphy0-0p9", .init_load_uA = 16200 },
+			{ .supply = "vdd-csiphy0-1p25", .init_load_uA = 9000 },
+		},
+		.clock = { "csiphy0", "csiphy0_timer" },
+		.clock_rate = { { 256000000, 384000000 },
+				{ 300000000 } },
+		.reg = { "csiphy0" },
+		.interrupt = { "csiphy0" },
+		.csiphy = {
+			.id = 0,
+			.hw_ops = &csiphy_ops_3ph_1_0,
+			.formats = &csiphy_formats_sdm845
+		}
+	},
+	/* CSIPHY1 */
+	{
+		.regulators = {
+			{ .supply = "vdd-csiphy1-0p9", .init_load_uA = 16200 },
+			{ .supply = "vdd-csiphy1-1p25", .init_load_uA = 9000 },
+		},
+		.clock = { "csiphy1", "csiphy1_timer" },
+		.clock_rate = { { 256000000, 384000000 },
+				{ 300000000 } },
+		.reg = { "csiphy1" },
+		.interrupt = { "csiphy1" },
+		.csiphy = {
+			.id = 1,
+			.hw_ops = &csiphy_ops_3ph_1_0,
+			.formats = &csiphy_formats_sdm845
+		}
+	},
+	/* CSIPHY2 */
+	{
+		.regulators = {
+			{ .supply = "vdd-csiphy2-0p9", .init_load_uA = 16200 },
+			{ .supply = "vdd-csiphy2-1p25", .init_load_uA = 9000 },
+		},
+		.clock = { "csiphy2", "csiphy2_timer" },
+		.clock_rate = { { 256000000, 384000000 },
+				{ 300000000 } },
+		.reg = { "csiphy2" },
+		.interrupt = { "csiphy2" },
+		.csiphy = {
+			.id = 2,
+			.hw_ops = &csiphy_ops_3ph_1_0,
+			.formats = &csiphy_formats_sdm845
+		}
+	},
+	/* CSIPHY3 */
+	{
+		.regulators = {
+			{ .supply = "vdd-csiphy3-0p9", .init_load_uA = 16200 },
+			{ .supply = "vdd-csiphy3-1p25", .init_load_uA = 9000 },
+		},
+		.clock = { "csiphy3", "csiphy3_timer" },
+		.clock_rate = { { 256000000, 384000000 },
+				{ 300000000 } },
+		.reg = { "csiphy3" },
+		.interrupt = { "csiphy3" },
+		.csiphy = {
+			.id = 3,
+			.hw_ops = &csiphy_ops_3ph_1_0,
+			.formats = &csiphy_formats_sdm845
+		}
+	}
+};
+
 static const struct camss_subdev_resources csid_res_sm6350[] = {
 	/* CSID0 */
 	{
@@ -1826,6 +1897,35 @@ static const struct camss_subdev_resources csid_res_sm6350[] = {
 			.formats = &csid_formats_gen2
 		}
 	}
+};
+
+static const struct camss_subdev_resources csid_res_sm6375[] = {
+	/* CSID0 */
+	{
+		/*
+		 * The TFE core clock ("vfe0") is owned and scaled by the VFE
+		 * device.  Keeping a second copy here makes both devices
+		 * clk_set_rate() the same shared clock with different rates
+		 * (460.8 MHz needs GPLL10, which is not running during
+		 * stream-on), so leave it out of the CSID resources.
+		 */
+		.clock = { "csid0", "csid0_cphy_rx" },
+		/*
+		 * csid_set_clock_rates() only scales clocks named csi0..csi3
+		 * and otherwise programs freq[0].  Use the vendor holi rates
+		 * for the tfe_csid/cphy_rx sources (the old 120 MHz entry
+		 * came from the sm6350 table and starved the CSID).
+		 */
+		.clock_rate = { { 466500000 },
+				{ 384000000 } },
+		.reg = { "csid0" },
+		.interrupt = { "csid0" },
+		.csid = {
+			.hw_ops = &csid_ops_4_7,
+			.parent_dev_ops = &vfe_parent_dev_ops,
+			.formats = &csid_formats_4_7
+		}
+	},
 };
 
 static const struct camss_subdev_resources vfe_res_sm6350[] = {
@@ -1911,6 +2011,22 @@ static const struct camss_subdev_resources vfe_res_sm6350[] = {
 			.is_lite = true,
 			.line_num = 4,
 			.hw_ops = &vfe_ops_170,
+			.formats_rdi = &vfe_formats_rdi_845,
+			.formats_pix = &vfe_formats_pix_845
+		}
+	},
+};
+
+static const struct camss_subdev_resources vfe_res_sm6375[] = {
+	/* TFE0 */
+	{
+		.clock = { "vfe0" },
+		.clock_rate = { { 300000000, 460800000, 576000000 } },
+		.reg = { "vfe0" },
+		.interrupt = { "vfe0" },
+		.vfe = {
+			.line_num = 3,
+			.hw_ops = &vfe_ops_530,
 			.formats_rdi = &vfe_formats_rdi_845,
 			.formats_pix = &vfe_formats_pix_845
 		}
@@ -5394,6 +5510,19 @@ static int camss_init_pm_clks(struct camss *camss)
 		if (ret)
 			return dev_err_probe(dev, ret, "failed to set up pm clock %s\n",
 					     camss->res->pm_clks[i]);
+
+		/*
+		 * The CAMSS AXI clock defaults to the 19.2 MHz XO rate, which
+		 * is far too slow to drain the TFE write masters; the bus then
+		 * reports CCIF violations instead of completing frames.  Run it
+		 * at the top rate supported by the clock source (300 MHz).
+		 */
+		if (!strcmp(camss->res->pm_clks[i], "axi")) {
+			struct clk *clk = devm_clk_get(dev, "axi");
+
+			if (!IS_ERR(clk))
+				clk_set_rate(clk, 300000000);
+		}
 	}
 
 	return 0;
@@ -5715,6 +5844,18 @@ static const struct camss_resources sm6350_resources = {
 	.vfe_num = ARRAY_SIZE(vfe_res_sm6350),
 };
 
+static const struct camss_resources sm6375_resources = {
+	.version = CAMSS_6375,
+	.pd_name = "top",
+	.pm_clks = { "top_ahb", "ahb", "axi", "rt_axi", "nrt_axi" },
+	.csiphy_res = csiphy_res_sm6375,
+	.csid_res = csid_res_sm6375,
+	.vfe_res = vfe_res_sm6375,
+	.csiphy_num = ARRAY_SIZE(csiphy_res_sm6375),
+	.csid_num = ARRAY_SIZE(csid_res_sm6375),
+	.vfe_num = ARRAY_SIZE(vfe_res_sm6375),
+};
+
 static const struct camss_resources sm8250_resources = {
 	.version = CAMSS_8250,
 	.pd_name = "top",
@@ -5814,6 +5955,7 @@ static const struct of_device_id camss_dt_match[] = {
 	{ .compatible = "qcom,sdm845-camss", .data = &sdm845_resources },
 	{ .compatible = "qcom,sm6150-camss", .data = &sm6150_resources },
 	{ .compatible = "qcom,sm6350-camss", .data = &sm6350_resources },
+	{ .compatible = "qcom,sm6375-camss", .data = &sm6375_resources },
 	{ .compatible = "qcom,sm8250-camss", .data = &sm8250_resources },
 	{ .compatible = "qcom,sm8550-camss", .data = &sm8550_resources },
 	{ .compatible = "qcom,sm8650-camss", .data = &sm8650_resources },
