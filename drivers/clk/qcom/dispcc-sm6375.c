@@ -35,27 +35,28 @@ enum {
 	P_GCC_DISP_GPLL0_CLK,
 };
 
-static const struct pll_vco lucid_vco[] = {
+static const struct pll_vco fabia_vco[] = {
 	{ 249600000, 2000000000, 0 },
 };
 
-/* 615MHz */
+/* 1120MHz */
 static const struct alpha_pll_config disp_cc_pll0_config = {
-	.l = 0x20,
-	.alpha = 0x800,
+	.l = 0x3A,
+	.cal_l = 0x32,
+	.alpha = 0x5555,
 	.config_ctl_val = 0x20485699,
-	.config_ctl_hi_val = 0x00002261,
-	.config_ctl_hi1_val = 0x329a299c,
-	.user_ctl_val = 0x00000001,
-	.user_ctl_hi_val = 0x00000805,
-	.user_ctl_hi1_val = 0x00000000,
+	.config_ctl_hi_val = 0x00002067,
+	.test_ctl_val = 0x40000000,
+	.test_ctl_hi_val = 0x00000002,
+	.user_ctl_val = 0x00000000,
+	.user_ctl_hi_val = 0x00004805,
 };
 
 static struct clk_alpha_pll disp_cc_pll0 = {
 	.offset = 0x0,
-	.vco_table = lucid_vco,
-	.num_vco = ARRAY_SIZE(lucid_vco),
-	.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID],
+	.vco_table = fabia_vco,
+	.num_vco = ARRAY_SIZE(fabia_vco),
+	.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_FABIA],
 	.clkr = {
 		.hw.init = &(struct clk_init_data){
 			.name = "disp_cc_pll0",
@@ -63,7 +64,7 @@ static struct clk_alpha_pll disp_cc_pll0 = {
 				.index = DT_BI_TCXO,
 			},
 			.num_parents = 1,
-			.ops = &clk_alpha_pll_lucid_ops,
+			.ops = &clk_alpha_pll_fabia_ops,
 		},
 	},
 };
@@ -177,8 +178,8 @@ static struct clk_rcg2 disp_cc_mdss_esc0_clk_src = {
 static const struct freq_tbl ftbl_disp_cc_mdss_mdp_clk_src[] = {
 	F(200000000, P_GCC_DISP_GPLL0_CLK, 1.5, 0, 0),
 	F(300000000, P_GCC_DISP_GPLL0_CLK, 1, 0, 0),
-	F(373500000, P_DISP_CC_PLL0_OUT_MAIN, 2, 0, 0),
-	F(470000000, P_DISP_CC_PLL0_OUT_MAIN, 2, 0, 0),
+	F(373333333, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
+	F(448000000, P_DISP_CC_PLL0_OUT_MAIN, 2.5, 0, 0),
 	F(560000000, P_DISP_CC_PLL0_OUT_MAIN, 2, 0, 0),
 	{ }
 };
@@ -215,6 +216,9 @@ static struct clk_rcg2 disp_cc_mdss_pclk0_clk_src = {
 static const struct freq_tbl ftbl_disp_cc_mdss_rot_clk_src[] = {
 	F(200000000, P_GCC_DISP_GPLL0_CLK, 1.5, 0, 0),
 	F(300000000, P_GCC_DISP_GPLL0_CLK, 1, 0, 0),
+	F(373333333, P_DISP_CC_PLL0_OUT_MAIN, 3, 0, 0),
+	F(448000000, P_DISP_CC_PLL0_OUT_MAIN, 2.5, 0, 0),
+	F(560000000, P_DISP_CC_PLL0_OUT_MAIN, 2, 0, 0),
 	{ }
 };
 
@@ -583,7 +587,7 @@ static int disp_cc_sm6375_probe(struct platform_device *pdev)
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
 
-	clk_lucid_pll_configure(&disp_cc_pll0, regmap, &disp_cc_pll0_config);
+	clk_fabia_pll_configure(&disp_cc_pll0, regmap, &disp_cc_pll0_config);
 
 	return qcom_cc_really_probe(&pdev->dev, &disp_cc_sm6375_desc, regmap);
 }
