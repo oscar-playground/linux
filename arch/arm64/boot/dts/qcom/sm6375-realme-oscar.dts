@@ -122,54 +122,9 @@
 		vcc-supply = <&vph_pwr>;
 	};
 
-	/* The sensor bus is the CCI0 I2C master; bit-bang it for the probe so
-	 * that no camera power domain/CCI clocks are needed yet.
+	/* The rear sensor and VCM sit on the real CCI0 I2C master;
+	 * see the &cci0 / &cci0_i2c0 overrides below.
 	 */
-	cam_i2c: i2c {
-		compatible = "i2c-gpio";
-		sda-gpios = <&tlmm 39 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		scl-gpios = <&tlmm 40 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		i2c-gpio,delay-us = <5>;
-		pinctrl-0 = <&cam_i2c_default>;
-		pinctrl-names = "default";
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		camera@2d {
-			compatible = "samsung,s5kjn1";
-			reg = <0x2d>;
-
-			lens-focus = <&vcm>;
-
-			vddd-supply = <&wl2868c_ldo1>;
-			vdda-supply = <&wl2868c_ldo3>;
-			vddio-supply = <&wl2868c_ldo6>;
-			afvdd-supply = <&wl2868c_ldo7>;
-
-			clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
-			assigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
-			assigned-clock-rates = <24000000>;
-
-			reset-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
-
-			pinctrl-0 = <&cam_mclk0_default>;
-			pinctrl-names = "default";
-
-			port {
-				camera_ep: endpoint {
-					data-lanes = <1 2 3 4>;
-					link-frequencies = /bits/ 64 <700000000>;
-					remote-endpoint = <&csiphy1_ep>;
-				};
-			};
-		};
-
-		vcm: lens@c {
-			compatible = "fitipower,fp5513";
-			reg = <0x0c>;
-			vcc-supply = <&wl2868c_ldo7>;
-		};
-	};
 };
 
 /* ---- debug console (QUP UART: serial@4a84000) ----
@@ -210,11 +165,18 @@
 	};
 
 	/* CCI0 SDA/SCL, bit-banged for the first probe. */
-	cam_i2c_default: cam-i2c-default-state {
+	cci0_active: cci0-active-state {
 		pins = "gpio39", "gpio40";
-		function = "gpio";
+		function = "cci_i2c";
 		drive-strength = <2>;
 		bias-pull-up;
+	};
+
+	cci0_suspend: cci0-suspend-state {
+		pins = "gpio39", "gpio40";
+		function = "cci_i2c";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 
 };
@@ -467,5 +429,49 @@
 				remote-endpoint = <&camera_ep>;
 			};
 		};
+	};
+};
+/* Rear main S5KJN1 and its FP5513 VCM are on the real CCI0 master 0. */
+&cci0 {
+	status = "okay";
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&cci0_active>;
+	pinctrl-1 = <&cci0_suspend>;
+};
+
+&cci0_i2c0 {
+	camera@2d {
+		compatible = "samsung,s5kjn1";
+		reg = <0x2d>;
+
+		lens-focus = <&vcm>;
+
+		vddd-supply = <&wl2868c_ldo1>;
+		vdda-supply = <&wl2868c_ldo3>;
+		vddio-supply = <&wl2868c_ldo6>;
+		afvdd-supply = <&wl2868c_ldo7>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		assigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		reset-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&cam_mclk0_default>;
+		pinctrl-names = "default";
+
+		port {
+			camera_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <700000000>;
+				remote-endpoint = <&csiphy1_ep>;
+			};
+		};
+	};
+
+	vcm: lens@c {
+		compatible = "fitipower,fp5513";
+		reg = <0x0c>;
+		vcc-supply = <&wl2868c_ldo7>;
 	};
 };
