@@ -966,9 +966,11 @@
 			interrupts = <GIC_SPI 206 IRQ_TYPE_EDGE_RISING>;
 
 			power-domains = <&gcc CAMSS_TOP_GDSC>;
-			clocks = <&gcc GCC_CAMSS_CCI_0_CLK>,
+			clocks = <&gcc GCC_CAMSS_TOP_AHB_CLK>,
+				 <&gcc GCC_CAMSS_AXI_CLK>,
+				 <&gcc GCC_CAMSS_CCI_0_CLK>,
 				 <&gcc GCC_CAMSS_CCI_0_CLK_SRC>;
-			clock-names = "cci", "cci_src";
+			clock-names = "top_ahb", "axi", "cci", "cci_src";
 
 			#address-cells = <1>;
 			#size-cells = <0>;
