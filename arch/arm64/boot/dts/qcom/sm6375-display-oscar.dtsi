@@ -9,6 +9,8 @@
 #include <dt-bindings/clock/qcom,sm6375-gcc.h>
 #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interconnect/qcom,rpm-icc.h>
+#include <dt-bindings/interconnect/qcom,sm6375.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/power/qcom-rpmpd.h>
 
@@ -76,6 +78,13 @@
 		reg = <0 0x05e00000 0 0x1000>;
 		reg-names = "mdss";
 
+		/* Vendor holi-sde: MDP_PORT0 -> EBI for the data bus.  The DPU
+		 * core falls back to the MDSS parent for "mdp0-mem".
+		 */
+		interconnects = <&mmrt_virt MASTER_MDP_PORT0 RPM_ALWAYS_TAG
+				 &bimc SLAVE_EBI RPM_ALWAYS_TAG>;
+		interconnect-names = "mdp0-mem";
+
 		interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-controller;
 		#interrupt-cells = <1>;
@@ -141,13 +150,17 @@
 					opp-hz = /bits/ 64 <300000000>;
 					required-opps = <&rpmpd_opp_svs>;
 				};
-				opp-345000000 {
-					opp-hz = /bits/ 64 <345000000>;
+				opp-373333333 {
+					opp-hz = /bits/ 64 <373333333>;
 					required-opps = <&rpmpd_opp_svs_plus>;
 				};
-				opp-460000000 {
-					opp-hz = /bits/ 64 <460000000>;
+				opp-448000000 {
+					opp-hz = /bits/ 64 <448000000>;
 					required-opps = <&rpmpd_opp_nom>;
+				};
+				opp-560000000 {
+					opp-hz = /bits/ 64 <560000000>;
+					required-opps = <&rpmpd_opp_turbo>;
 				};
 			};
 		};
