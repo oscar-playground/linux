@@ -23173,6 +23173,14 @@ F:	drivers/firmware/qcom/qcom_pas.h
 F:	drivers/firmware/qcom/qcom_pas_tee.c
 F:	include/linux/firmware/qcom/qcom_pas.h
 
+QUALCOMM SM6375 INTERCONNECT DRIVER
+M:	Andrey Klimets <duhenduhenduhen@gmail.com>
+L:	linux-arm-msm@vger.kernel.org
+S:	Maintained
+F:	Documentation/devicetree/bindings/interconnect/qcom,sm6375.yaml
+F:	drivers/interconnect/qcom/sm6375.c
+F:	include/dt-bindings/interconnect/qcom,sm6375.h
+
 QUALCOMM SMB CHARGER DRIVER
 M:	Casey Connolly <casey.connolly@linaro.org>
 L:	linux-arm-msm@vger.kernel.org
