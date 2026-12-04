@@ -757,8 +757,17 @@ static int cci_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	ret = cci_enable_clocks(cci);
-	if (ret < 0)
+	/*
+	 * The CCI sits in the CAMSS top GDSC.  Power the domain (and enable
+	 * the CCI clocks) through runtime PM before the first register
+	 * access; touching the CCI with the GDSC off stalls the bus.
+	 */
+	ret = devm_pm_runtime_enable(dev);
+	if (ret)
+		return ret;
+
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
 		return ret;
 
 	/* Interrupt */
@@ -782,11 +791,8 @@ static int cci_probe(struct platform_device *pdev)
 		goto disable_clocks;
 
 	pm_runtime_set_autosuspend_delay(dev, MSEC_PER_SEC);
-	ret = devm_pm_runtime_set_active_enabled(dev);
-	if (ret)
-		goto disable_clocks;
-
 	pm_runtime_use_autosuspend(dev);
+	pm_runtime_put_autosuspend(dev);
 
 	for (i = 0; i < cci->data->num_masters; i++) {
 		if (!cci->master[i].cci)
@@ -805,8 +811,10 @@ error_i2c:
 		if (cci->master[i].cci)
 			i2c_del_adapter(&cci->master[i].adap);
 	}
+	return ret;
+
 disable_clocks:
-	cci_disable_clocks(cci);
+	pm_runtime_put_sync(dev);
 
 	return ret;
 }
