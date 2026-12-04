@@ -11,9 +11,11 @@
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
+#include <linux/iopoll.h>
 
 #include "camss-csid.h"
 #include "camss-csid-gen1.h"
+#include "camss-csid-gen2.h"
 #include "camss.h"
 
 #define CAMSS_CSID_CORE_CTRL_0		0x004
@@ -33,6 +35,8 @@
 #define CAMSS_CSID_IRQ_CLEAR_CMD	0x064
 #define CAMSS_CSID_IRQ_MASK		0x068
 #define CAMSS_CSID_IRQ_STATUS		0x06c
+#define CSID_530_TOP_IRQ_STATUS		0x070
+#define CSID_530_TOP_IRQ_CLEAR		0x078
 #define CAMSS_CSID_TG_CTRL		0x0a8
 #define CAMSS_CSID_TG_CTRL_DISABLE	0xa06436
 #define CAMSS_CSID_TG_CTRL_ENABLE	0xa06437
@@ -94,45 +98,98 @@ static void csid_configure_stream(struct csid_device *csid, u8 enable)
 						    csid->res->formats->nformats,
 						    input_format->code);
 
-			val = phy->lane_cnt - 1;
-			val |= phy->lane_assign << 4;
+			if (csid->camss->res->version != CAMSS_6375) {
+				val = phy->lane_cnt - 1;
+				val |= phy->lane_assign << 4;
 
-			writel_relaxed(val, csid->base + CAMSS_CSID_CORE_CTRL_0);
+				writel_relaxed(val, csid->base + CAMSS_CSID_CORE_CTRL_0);
 
-			val = phy->csiphy_id << 17;
-			val |= 0x9;
+				val = phy->csiphy_id << 17;
+				val |= 0x9;
 
-			writel_relaxed(val, csid->base + CAMSS_CSID_CORE_CTRL_1);
+				writel_relaxed(val, csid->base + CAMSS_CSID_CORE_CTRL_1);
+			}
+
+			/* CSID530 has the explicit CSI2 RX and RDI config blocks. */
+			if (csid->camss->res->version == CAMSS_6375) {
+				u32 rx = (phy->lane_cnt - 1) |
+					 (phy->lane_assign << 4);
+				u32 rdi;
+
+				rx |= (phy->csiphy_id + 1) << 20;
+				if (phy->lane_type)
+					rx |= BIT(24); /* PHY_TYPE_SEL: C-PHY */
+				writel_relaxed(rx, csid->base + 0x100);
+				writel_relaxed(0x41, csid->base + 0x104);
+
+				/*
+				 * CSID530 must pass the MIPI-packed payload
+				 * through (PAYLOAD_ONLY, 0xf).  The shared gen1
+				 * csid_formats_4_7 table carries 0x2 (uncompressed
+				 * 10-bit), which makes the RDI path unpack RAW10
+				 * into one byte per pixel; the vendor
+				 * cam_tfe_csid_get_format_rdi() returns 0xf for
+				 * CAM_FORMAT_MIPI_RAW_10 and plain_fmt 0.
+				 */
+				rdi = (0xf << 12) |
+				      (format->data_type << 16) |
+				      (0 << 22) | (0 << 27) |
+				      BIT(2) | BIT(0) | BIT(31);
+				writel_relaxed(rdi, csid->base + 0x300);
+				/* Timestamp strobe: post-IRQ. */
+				writel_relaxed(2, csid->base + 0x304);
+				/*
+				 * 0x308 is the halt command: 0 = halt at frame
+				 * boundary, 1 = resume at frame boundary.  We
+				 * must resume or the RDI path sees SOF/EOF but
+				 * never forwards a byte to the TFE.
+				 */
+				writel_relaxed(1, csid->base + 0x308);
+				writel_relaxed(0x9, csid->base + 0x3b0);
+
+				/* All RX/RDI/top IRQs for bring-up diagnostics. */
+				writel_relaxed(~0U, csid->base + 0x24);
+				writel_relaxed(~0U, csid->base + 0x74);
+				writel_relaxed(~0U, csid->base + 0x44);
+
+				/* Drop the latched RX status so the debug read
+				 * reflects errors seen since stream-on only.
+				 */
+				writel_relaxed(~0U, csid->base + 0x28);
+
+			}
 		}
 
-		/* Config LUT */
+		if (csid->camss->res->version != CAMSS_6375) {
+			/* Config LUT */
 
-		dt_shift = (cid % 4) * 8;
+			dt_shift = (cid % 4) * 8;
 
-		val = readl_relaxed(csid->base + CAMSS_CSID_CID_LUT_VC_n(vc));
-		val &= ~(0xff << dt_shift);
-		val |= format->data_type << dt_shift;
-		writel_relaxed(val, csid->base + CAMSS_CSID_CID_LUT_VC_n(vc));
+			val = readl_relaxed(csid->base + CAMSS_CSID_CID_LUT_VC_n(vc));
+			val &= ~(0xff << dt_shift);
+			val |= format->data_type << dt_shift;
+			writel_relaxed(val, csid->base + CAMSS_CSID_CID_LUT_VC_n(vc));
 
-		val = CAMSS_CSID_CID_n_CFG_ISPIF_EN;
-		val |= CAMSS_CSID_CID_n_CFG_RDI_EN;
-		val |= format->decode_format << CAMSS_CSID_CID_n_CFG_DECODE_FORMAT_SHIFT;
-		val |= CAMSS_CSID_CID_n_CFG_RDI_MODE_RAW_DUMP;
+			val = CAMSS_CSID_CID_n_CFG_ISPIF_EN;
+			val |= CAMSS_CSID_CID_n_CFG_RDI_EN;
+			val |= format->decode_format << CAMSS_CSID_CID_n_CFG_DECODE_FORMAT_SHIFT;
+			val |= CAMSS_CSID_CID_n_CFG_RDI_MODE_RAW_DUMP;
 
-		if ((sink_code == MEDIA_BUS_FMT_SBGGR10_1X10 &&
-		     src_code == MEDIA_BUS_FMT_SBGGR10_2X8_PADHI_LE) ||
-		    (sink_code == MEDIA_BUS_FMT_Y10_1X10 &&
-		     src_code == MEDIA_BUS_FMT_Y10_2X8_PADHI_LE)) {
-			val |= CAMSS_CSID_CID_n_CFG_RDI_MODE_PLAIN_PACKING;
-			val |= CAMSS_CSID_CID_n_CFG_PLAIN_FORMAT_16;
-			val |= CAMSS_CSID_CID_n_CFG_PLAIN_ALIGNMENT_LSB;
-		}
+			if ((sink_code == MEDIA_BUS_FMT_SBGGR10_1X10 &&
+			     src_code == MEDIA_BUS_FMT_SBGGR10_2X8_PADHI_LE) ||
+			    (sink_code == MEDIA_BUS_FMT_Y10_1X10 &&
+			     src_code == MEDIA_BUS_FMT_Y10_2X8_PADHI_LE)) {
+				val |= CAMSS_CSID_CID_n_CFG_RDI_MODE_PLAIN_PACKING;
+				val |= CAMSS_CSID_CID_n_CFG_PLAIN_FORMAT_16;
+				val |= CAMSS_CSID_CID_n_CFG_PLAIN_ALIGNMENT_LSB;
+			}
 
-		writel_relaxed(val, csid->base + CAMSS_CSID_CID_n_CFG(cid));
+			writel_relaxed(val, csid->base + CAMSS_CSID_CID_n_CFG(cid));
 
-		if (tg->enabled) {
-			val = CAMSS_CSID_TG_CTRL_ENABLE;
-			writel_relaxed(val, csid->base + CAMSS_CSID_TG_CTRL);
+			if (tg->enabled) {
+				val = CAMSS_CSID_TG_CTRL_ENABLE;
+				writel_relaxed(val, csid->base + CAMSS_CSID_TG_CTRL);
+			}
 		}
 	} else {
 		if (tg->enabled) {
@@ -162,6 +219,20 @@ static irqreturn_t csid_isr(int irq, void *dev)
 	struct csid_device *csid = dev;
 	u32 value;
 
+	if (csid->camss->res->version == CAMSS_6375) {
+		u32 top = readl_relaxed(csid->base + CSID_530_TOP_IRQ_STATUS);
+		u32 rx = readl_relaxed(csid->base + 0x20);
+		u32 rdi0 = readl_relaxed(csid->base + 0x40);
+
+		writel_relaxed(top, csid->base + CSID_530_TOP_IRQ_CLEAR);
+		/* Clear the sticky CSI2 RX status and re-arm the IRQ. */
+		writel_relaxed(rx, csid->base + 0x28);
+		writel_relaxed(rdi0, csid->base + 0x48);
+		/* CSID IRQ_CMD: commit the clears (bit0). */
+		writel_relaxed(1, csid->base + 0x80);
+		return IRQ_HANDLED;
+	}
+
 	value = readl_relaxed(csid->base + CAMSS_CSID_IRQ_STATUS);
 	writel_relaxed(value, csid->base + CAMSS_CSID_IRQ_CLEAR_CMD);
 
@@ -180,6 +251,31 @@ static irqreturn_t csid_isr(int irq, void *dev)
 static int csid_reset(struct csid_device *csid)
 {
 	unsigned long time;
+	u32 status;
+	int ret;
+
+	/*
+	 * CSID530 only implements five reset strobes and completes the reset
+	 * through a status bit, not through the top IRQ.
+	 */
+	if (csid->camss->res->version == CAMSS_6375) {
+		writel_relaxed(BIT(0), csid->base + CSID_530_TOP_IRQ_CLEAR);
+
+		writel_relaxed(0x1e, csid->base + CAMSS_CSID_RST_CMD);
+		ret = readl_relaxed_poll_timeout(csid->base + CSID_530_TOP_IRQ_STATUS,
+						 status, status & BIT(0), 100, 10000);
+		if (ret)
+			return ret;
+
+		writel_relaxed(0x1, csid->base + CAMSS_CSID_RST_CMD);
+		ret = readl_relaxed_poll_timeout(csid->base + CSID_530_TOP_IRQ_STATUS,
+						 status, status & BIT(0), 100, 10000);
+		if (ret)
+			return ret;
+
+		writel_relaxed(BIT(0), csid->base + CSID_530_TOP_IRQ_CLEAR);
+		return 0;
+	}
 
 	reinit_completion(&csid->reset_complete);
 
