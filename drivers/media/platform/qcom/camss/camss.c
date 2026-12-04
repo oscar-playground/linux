@@ -4845,6 +4845,29 @@ static int camss_parse_endpoint_node(struct device *dev,
  *
  * Return 0 on success or a negative error code on failure
  */
+static int camss_add_lens(struct camss *camss, struct fwnode_handle *sensor_ep)
+{
+	struct camss_async_subdev *lcsd;
+	struct fwnode_handle *sensor_node, *lens;
+
+	sensor_node = fwnode_graph_get_port_parent(sensor_ep);
+	if (!sensor_node)
+		return 0;
+
+	lens = fwnode_find_reference(sensor_node, "lens-focus", 0);
+	fwnode_handle_put(sensor_node);
+	if (IS_ERR(lens))
+		return 0;
+
+	lcsd = v4l2_async_nf_add_fwnode(&camss->notifier, lens,
+					struct camss_async_subdev);
+	fwnode_handle_put(lens);
+	if (IS_ERR(lcsd))
+		return PTR_ERR(lcsd);
+
+	return 0;
+}
+
 static int camss_parse_ports(struct camss *camss)
 {
 	struct device *dev = camss->dev;
@@ -4885,6 +4908,15 @@ static int camss_parse_ports(struct camss *camss)
 
 			csd = v4l2_async_nf_add_fwnode(&camss->notifier, sensor_ep,
 						struct camss_async_subdev);
+			/*
+			 * A sensor may reference a lens/VCM through "lens-focus".
+			 * Add that fwnode to the notifier too.
+			 */
+			if (!IS_ERR(csd)) {
+				ret = camss_add_lens(camss, sensor_ep);
+				if (ret)
+					return ret;
+			}
 			fwnode_handle_put(sensor_ep);
 		}
 
@@ -5308,6 +5340,10 @@ static int camss_subdev_notifier_bound(struct v4l2_async_notifier *async,
 		container_of(asd, struct camss_async_subdev, asd);
 	u8 id = csd->interface.csiphy_id;
 	struct csiphy_device *csiphy = &camss->csiphy[id];
+
+	/* A lens/VCM subdev has no CSI-2 interface or media pads to link. */
+	if (subdev->entity.function == MEDIA_ENT_F_LENS)
+		return 0;
 
 	csiphy->cfg.csi2 = &csd->interface.csi2;
 	subdev->host_priv = csiphy;
