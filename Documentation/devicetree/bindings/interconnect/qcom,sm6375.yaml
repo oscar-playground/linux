@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: (GPL-2.0 OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/interconnect/qcom,sm6375.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Qualcomm SM6375 Network-On-Chip interconnect
+
+maintainers:
+  - Andrey Klimets <duhenduhenduhen@gmail.com>
+
+description:
+  The Qualcomm SM6375 interconnect providers support adjusting the
+  bandwidth requirements between the various NoC fabrics.
+
+properties:
+  compatible:
+    enum:
+      - qcom,sm6375-bimc
+      - qcom,sm6375-cnoc
+      - qcom,sm6375-snoc
+
+  reg:
+    maxItems: 1
+
+# Child node's properties
+patternProperties:
+  '^interconnect-[a-z0-9]+$':
+    type: object
+    description:
+      The virtual interconnect providers do not have a separate register
+      space, but share the parent's space.
+
+    $ref: qcom,rpm-common.yaml#
+
+    properties:
+      compatible:
+        enum:
+          - qcom,sm6375-clk-virt
+          - qcom,sm6375-mmrt-virt
+          - qcom,sm6375-mmnrt-virt
+
+    required:
+      - compatible
+
+    unevaluatedProperties: false
+
+required:
+  - compatible
+  - reg
+
+allOf:
+  - $ref: qcom,rpm-common.yaml
+
+  - if:
+      properties:
+        compatible:
+          const: qcom,sm6375-bimc
+    then:
+      patternProperties:
+        '^interconnect-[a-z0-9]+$': false
+
+  - if:
+      properties:
+        compatible:
+          const: qcom,sm6375-cnoc
+    then:
+      patternProperties:
+        '^interconnect-[a-z0-9]+$': false
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    snoc: interconnect@1880000 {
+        compatible = "qcom,sm6375-snoc";
+        reg = <0x01880000 0x5f080>;
+        #interconnect-cells = <2>;
+
+        clk_virt: interconnect-clk {
+            compatible = "qcom,sm6375-clk-virt";
+            #interconnect-cells = <2>;
+        };
+
+        mmnrt_virt: interconnect-mmnrt {
+            compatible = "qcom,sm6375-mmnrt-virt";
+            #interconnect-cells = <2>;
+        };
+
+        mmrt_virt: interconnect-mmrt {
+            compatible = "qcom,sm6375-mmrt-virt";
+            #interconnect-cells = <2>;
+        };
+    };
+
+    cnoc: interconnect@1900000 {
+        compatible = "qcom,sm6375-cnoc";
+        reg = <0x01900000 0x6200>;
+        #interconnect-cells = <2>;
+    };
+
+    bimc: interconnect@4480000 {
+        compatible = "qcom,sm6375-bimc";
+        reg = <0x04480000 0x80000>;
+        #interconnect-cells = <2>;
+    };
