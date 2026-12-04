@@ -1924,4 +1924,14 @@ config REGULATOR_QCOM_LABIBB
 	  boost regulator and IBB can be used as a negative boost regulator
 	  for LCD display panel.
 
+config REGULATOR_WL2868C
+	tristate "Willsemi WL2868C camera PMIC regulators"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  This driver supports the seven LDO outputs of the Willsemi
+	  WL2868C camera PMIC, which is commonly used to power camera
+	  sensors.  The outputs are exposed through the standard regulator
+	  framework, with the chip enable GPIO and per-LDO voltage selection.
+
 endif
